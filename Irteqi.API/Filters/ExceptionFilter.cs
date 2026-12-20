@@ -1,5 +1,7 @@
 using Irteqi.Model.Exceptions;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Mvc.Filters;
 
 namespace Irteqi.API.Filters;
@@ -24,6 +26,9 @@ public class ExceptionFilter : ExceptionFilterAttribute
             UserException e => (StatusCodes.Status400BadRequest, e.Message),
             NotFoundException e => (StatusCodes.Status404NotFound, e.Message),
             ForbiddenException e => (StatusCodes.Status403Forbidden, e.Message),
+            // Jedinstveni indeks u bazi je spriječio duplikat (npr. dva istovremena zahtjeva).
+            DbUpdateException { InnerException: SqlException { Number: 2601 or 2627 } } =>
+                (StatusCodes.Status400BadRequest, "Isti zapis već postoji. Osvježite prikaz i pokušajte ponovo."),
             _ => (StatusCodes.Status500InternalServerError, "Došlo je do greške na serveru. Pokušajte ponovo."),
         };
 

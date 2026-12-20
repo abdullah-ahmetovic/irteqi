@@ -19,7 +19,7 @@ public abstract class BaseCRUDService<TModel, TSearch, TDbEntity, TInsert, TUpda
 
     public virtual async Task<TModel> InsertAsync(TInsert request, CancellationToken ct = default)
     {
-        var entity = request.Adapt<TDbEntity>();
+        var entity = request.Adapt<TDbEntity>()!;
         await BeforeInsertAsync(request, entity, ct);
         Context.Add(entity);
         await Context.SaveChangesAsync(ct);
