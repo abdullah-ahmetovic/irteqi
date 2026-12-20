@@ -5,6 +5,7 @@ using Irteqi.Model.Responses;
 using Irteqi.Model.SearchObjects;
 using Irteqi.Services;
 using Irteqi.Services.Recommender;
+using Irteqi.Services.Reports;
 using Irteqi.Services.Storage;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -149,4 +150,127 @@ public class AppointmentsController : ControllerBase
     [Authorize(Roles = Roles.Teacher)]
     public Task<AppointmentResponse> Complete(int id, [FromBody] AppointmentCompleteRequest request, CancellationToken ct) =>
         _service.CompleteAsync(id, request, ct);
+}
+
+[ApiController]
+[Route("[controller]")]
+[Authorize]
+public class NewsController : ControllerBase
+{
+    private readonly INewsService _service;
+
+    public NewsController(INewsService service)
+    {
+        _service = service;
+    }
+
+    [HttpGet]
+    public Task<PagedResult<NewsResponse>> Get([FromQuery] NewsSearchObject search, CancellationToken ct) => _service.GetPagedAsync(search, ct);
+
+    [HttpGet("{id:int}")]
+    public Task<NewsResponse> GetById(int id, CancellationToken ct) => _service.GetByIdAsync(id, ct);
+
+    /// <summary>Nova obavijest (multipart: Title, Content, PublishedAt, IsPublished + image). Slika je obavezna.</summary>
+    [HttpPost]
+    [Authorize(Roles = Roles.Admin)]
+    [RequestSizeLimit(ImageFileValidator.MaxBytes + 512 * 1024)]
+    public async Task<NewsResponse> Insert([FromForm] NewsUpsertRequest request, IFormFile? image, CancellationToken ct)
+    {
+        if (image is null)
+            throw new UserException("Slika obavijesti je obavezna.");
+        await using var stream = image.OpenReadStream();
+        return await _service.InsertAsync(request, stream, image.ContentType, image.Length, ct);
+    }
+
+    /// <summary>Izmjena obavijesti; nova slika je opcionalna.</summary>
+    [HttpPut("{id:int}")]
+    [Authorize(Roles = Roles.Admin)]
+    [RequestSizeLimit(ImageFileValidator.MaxBytes + 512 * 1024)]
+    public async Task<NewsResponse> Update(int id, [FromForm] NewsUpsertRequest request, IFormFile? image, CancellationToken ct)
+    {
+        await using var stream = image?.OpenReadStream();
+        return await _service.UpdateAsync(id, request, stream, image?.ContentType, image?.Length ?? 0, ct);
+    }
+
+    [HttpDelete("{id:int}")]
+    [Authorize(Roles = Roles.Admin)]
+    public async Task<IActionResult> Delete(int id, CancellationToken ct)
+    {
+        await _service.DeleteAsync(id, ct);
+        return NoContent();
+    }
+
+    [HttpGet("{id:int}/image")]
+    public async Task<IActionResult> GetImage(int id, CancellationToken ct)
+    {
+        var (stream, mimeType) = await _service.OpenImageAsync(id, ct);
+        return File(stream, mimeType);
+    }
+}
+
+[ApiController]
+[Route("[controller]")]
+public class DashboardController : ControllerBase
+{
+    private readonly IStatisticsService _service;
+
+    public DashboardController(IStatisticsService service)
+    {
+        _service = service;
+    }
+
+    [HttpGet("teacher")]
+    [Authorize(Roles = Roles.Teacher)]
+    public Task<TeacherDashboardResponse> Teacher(CancellationToken ct) => _service.GetTeacherDashboardAsync(ct);
+
+    [HttpGet("admin")]
+    [Authorize(Roles = Roles.Admin)]
+    public Task<AdminDashboardResponse> Admin(CancellationToken ct) => _service.GetAdminDashboardAsync(ct);
+}
+
+[ApiController]
+[Route("[controller]")]
+[Authorize]
+public class ProgressController : ControllerBase
+{
+    private readonly IStatisticsService _service;
+    private readonly IAccessService _access;
+
+    public ProgressController(IStatisticsService service, IAccessService access)
+    {
+        _service = service;
+        _access = access;
+    }
+
+    /// <summary>Napredak učenika za učitelja (D3) ili administratora.</summary>
+    [HttpGet]
+    [Authorize(Roles = $"{Roles.Teacher},{Roles.Admin}")]
+    public Task<ProgressResponse> Get([FromQuery] int studentId, CancellationToken ct) => _service.GetProgressAsync(studentId, ct);
+
+    /// <summary>Vlastiti napredak (M8).</summary>
+    [HttpGet("my")]
+    [Authorize(Roles = Roles.Student)]
+    public Task<ProgressResponse> GetMy(CancellationToken ct) => _service.GetProgressAsync(_access.CurrentUserId, ct);
+}
+
+/// <summary>PDF izvještaji (D14): pregled, preuzimanje i ispis rade nad istim PDF-om.</summary>
+[ApiController]
+[Route("[controller]")]
+[Authorize(Roles = $"{Roles.Teacher},{Roles.Admin}")]
+public class ReportsController : ControllerBase
+{
+    private readonly IReportService _service;
+
+    public ReportsController(IReportService service)
+    {
+        _service = service;
+    }
+
+    [HttpGet("student-progress")]
+    public async Task<IActionResult> StudentProgress([FromQuery] int studentId, [FromQuery] DateOnly from, [FromQuery] DateOnly to, CancellationToken ct) =>
+        File(await _service.StudentProgressAsync(studentId, from, to, ct), "application/pdf", $"napredak-ucenika-{from:yyyy-MM-dd}-{to:yyyy-MM-dd}.pdf");
+
+    [HttpGet("teacher-work")]
+    public async Task<IActionResult> TeacherWork([FromQuery] int? teacherId, [FromQuery] DateOnly from, [FromQuery] DateOnly to, CancellationToken ct) =>
+        File(await _service.TeacherWorkAsync(teacherId, from, to, ct), "application/pdf", $"rad-ucitelja-{from:yyyy-MM-dd}-{to:yyyy-MM-dd}.pdf");
 }

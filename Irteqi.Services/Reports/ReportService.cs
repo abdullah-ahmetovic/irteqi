@@ -1,0 +1,315 @@
+using Irteqi.Model;
+using Irteqi.Model.Enums;
+using Irteqi.Model.Exceptions;
+using Irteqi.Services.Database;
+using Irteqi.Services.StateMachine;
+using Microsoft.EntityFrameworkCore;
+using QuestPDF.Fluent;
+using QuestPDF.Helpers;
+using QuestPDF.Infrastructure;
+
+namespace Irteqi.Services.Reports;
+
+public interface IReportService
+{
+    /// <summary>„Izvještaj o napretku učenika“ za period (učitelj za svog učenika, administrator za svakog).</summary>
+    Task<byte[]> StudentProgressAsync(int studentId, DateOnly from, DateOnly to, CancellationToken ct = default);
+    /// <summary>„Izvještaj o radu učitelja / grupe“ za period (administrator bira učitelja, učitelj vidi sebe).</summary>
+    Task<byte[]> TeacherWorkAsync(int? teacherId, DateOnly from, DateOnly to, CancellationToken ct = default);
+}
+
+/// <summary>PDF izvještaji (D14). Podaci se računaju u bazi, a PDF crta QuestPDF.</summary>
+public class ReportService : IReportService
+{
+    private const string Accent = "#1F6F5C";
+    private readonly IrteqiDbContext _context;
+    private readonly IAccessService _access;
+    private readonly AcademyClock _clock;
+
+    public ReportService(IrteqiDbContext context, IAccessService access, AcademyClock clock)
+    {
+        _context = context;
+        _access = access;
+        _clock = clock;
+    }
+
+    public async Task<byte[]> StudentProgressAsync(int studentId, DateOnly from, DateOnly to, CancellationToken ct = default)
+    {
+        await _access.EnsureCanViewStudentAsync(studentId, ct);
+        var (start, end) = Range(from, to);
+
+        var student = await _context.Users.AsNoTracking()
+            .Where(u => u.Id == studentId && u.StudentProfile != null)
+            .Select(u => new
+            {
+                Name = u.FirstName + " " + u.LastName,
+                Level = u.StudentProfile!.Level.Name,
+                u.StudentProfile.Goal,
+                u.StudentProfile.DailyMinutes,
+            })
+            .FirstOrDefaultAsync(ct) ?? throw new NotFoundException("Učenik ne postoji.");
+        var enrollment = await _context.EnrollmentRequests.AsNoTracking()
+            .Where(e => e.StudentId == studentId && (e.Status == EnrollmentStatus.Confirmed || e.Status == EnrollmentStatus.Completed))
+            .OrderByDescending(e => e.DecidedAt)
+            .Select(e => new { e.DecidedAt, Teacher = e.AssignedTeacher!.FirstName + " " + e.AssignedTeacher.LastName })
+            .FirstOrDefaultAsync(ct);
+
+        var newMaterial = await _context.PlanTasks.AsNoTracking()
+            .Where(t => t.Plan.StudentId == studentId && t.Type == TaskType.NewMaterial && t.Status == PlanTaskStatus.Completed &&
+                        t.CompletedAt >= start && t.CompletedAt < end)
+            .OrderBy(t => t.CompletedAt)
+            .Select(t => new { t.Surah.NameBosnian, t.AyahFrom, t.AyahTo, t.CompletedAt })
+            .ToListAsync(ct);
+        var submissionCount = await _context.Submissions.CountAsync(s => s.PlanTask.Plan.StudentId == studentId &&
+            s.SubmittedAt >= start && s.SubmittedAt < end, ct);
+        var reviews = await _context.Reviews.AsNoTracking()
+            .Where(r => r.Submission.PlanTask.Plan.StudentId == studentId && r.ReviewedAt >= start && r.ReviewedAt < end)
+            .Select(r => new
+            {
+                r.ReviewedAt, r.Grade, r.Outcome, r.Comment, r.Submission.AttemptNo,
+                Segment = r.Submission.PlanTask.Surah.NameBosnian + " " + r.Submission.PlanTask.AyahFrom + "–" + r.Submission.PlanTask.AyahTo,
+            })
+            .OrderBy(r => r.ReviewedAt)
+            .ToListAsync(ct);
+        var approved = reviews.Where(r => r.Outcome == ReviewOutcome.Approved).ToList();
+        var mistakes = await _context.SubmissionMistakes
+            .Where(m => m.Review.Submission.PlanTask.Plan.StudentId == studentId && m.Review.ReviewedAt >= start && m.Review.ReviewedAt < end)
+            .GroupBy(m => new { m.MistakeType.Name, m.MistakeType.ColorHex })
+            .Select(g => new { g.Key.Name, g.Key.ColorHex, Count = g.Count() })
+            .OrderByDescending(x => x.Count)
+            .ToListAsync(ct);
+        var appointments = await _context.Appointments.AsNoTracking()
+            .Where(a => a.StudentId == studentId && a.Status == AppointmentStatus.Completed && a.StartAt >= start && a.StartAt < end)
+            .OrderBy(a => a.StartAt)
+            .Select(a => new { a.StartAt, Type = a.AppointmentType.Name, a.TeacherNote })
+            .ToListAsync(ct);
+
+        return Render("Izvještaj o napretku učenika", from, to, col =>
+        {
+            col.Item().Element(c => KeyValues(c,
+                ("Učenik", student.Name),
+                ("Nivo", student.Level),
+                ("Cilj", GoalName(student.Goal) + $", {student.DailyMinutes} min dnevno"),
+                ("Učitelj", enrollment?.Teacher ?? "—"),
+                ("Datum upisa", enrollment?.DecidedAt is { } d ? _clock.ToLocal(d).ToString("dd.MM.yyyy.") : "—")));
+
+            col.Item().Element(c => Section(c, "Sažetak perioda"));
+            col.Item().Element(c => KeyValues(c,
+                ("Novo naučeno", $"{newMaterial.Sum(x => x.AyahTo - x.AyahFrom + 1)} ajeta ({newMaterial.Count} {Tasks(newMaterial.Count)})"),
+                ("Broj predaja", submissionCount.ToString()),
+                ("Prosječna ocjena", reviews.Count == 0 ? "—" : reviews.Average(r => (double)r.Grade).ToString("0.00")),
+                ("Odobreno iz prvog pokušaja", approved.Count == 0 ? "—" : $"{approved.Count(r => r.AttemptNo == 1) * 100 / approved.Count} % ({approved.Count(r => r.AttemptNo == 1)} od {approved.Count})"),
+                ("Održani termini", appointments.Count.ToString())));
+
+            col.Item().Element(c => Section(c, "Novo naučeno gradivo"));
+            col.Item().Element(c => SimpleTable(c, ["Sura i ajeti", "Broj ajeta", "Odobreno"],
+                newMaterial.Select(x => new[] { $"{x.NameBosnian}, {x.AyahFrom}–{x.AyahTo}", (x.AyahTo - x.AyahFrom + 1).ToString(),
+                    _clock.ToLocal(x.CompletedAt!.Value).ToString("dd.MM.yyyy.") })));
+
+            col.Item().Element(c => Section(c, "Greške po tipu"));
+            col.Item().Element(c => BarChart(c, mistakes.Select(m => (m.Name, m.Count, m.ColorHex)).ToList()));
+
+            col.Item().Element(c => Section(c, "Održani termini"));
+            col.Item().Element(c => SimpleTable(c, ["Datum i vrijeme", "Tip", "Napomena učitelja"],
+                appointments.Select(a => new[] { _clock.Format(a.StartAt), a.Type, a.TeacherNote ?? "—" })));
+
+            col.Item().Element(c => Section(c, "Komentari učitelja"));
+            col.Item().Element(c => SimpleTable(c, ["Datum", "Gradivo", "Ocjena", "Komentar"],
+                reviews.Where(r => !string.IsNullOrWhiteSpace(r.Comment)).Select(r => new[]
+                    { _clock.ToLocal(r.ReviewedAt).ToString("dd.MM.yyyy."), r.Segment, $"{r.Grade}/5", r.Comment! })));
+        });
+    }
+
+    public async Task<byte[]> TeacherWorkAsync(int? teacherId, DateOnly from, DateOnly to, CancellationToken ct = default)
+    {
+        int id;
+        if (_access.IsAdmin)
+            id = teacherId ?? throw new UserException("Odaberite učitelja.");
+        else if (teacherId is null || teacherId == _access.CurrentUserId)
+            id = _access.CurrentUserId;
+        else
+            throw new ForbiddenException("Učitelj može napraviti izvještaj samo o svom radu.");
+
+        var teacherName = await _context.Users.Where(u => u.Id == id && u.TeacherProfile != null)
+            .Select(u => u.FirstName + " " + u.LastName).FirstOrDefaultAsync(ct)
+            ?? throw new NotFoundException("Učitelj ne postoji.");
+        var (start, end) = Range(from, to);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var inactiveSince = DateTime.UtcNow.AddDays(-7);
+
+        // Jedan upit: po učeniku broj predaja, prosjek, zakašnjele predaje, istekli rokovi i novo naučeno u periodu.
+        var rows = await _context.EnrollmentRequests.AsNoTracking()
+            .Where(e => e.AssignedTeacherId == id && e.Status == EnrollmentStatus.Confirmed)
+            .Select(e => new
+            {
+                Name = e.Student.FirstName + " " + e.Student.LastName,
+                Submissions = _context.Submissions.Count(s => s.PlanTask.Plan.StudentId == e.StudentId && s.SubmittedAt >= start && s.SubmittedAt < end),
+                Average = _context.Reviews.Where(r => r.Submission.PlanTask.Plan.StudentId == e.StudentId && r.ReviewedAt >= start && r.ReviewedAt < end)
+                    .Average(r => (double?)r.Grade),
+                Late = _context.Submissions.Count(s => s.PlanTask.Plan.StudentId == e.StudentId && s.IsLate && s.SubmittedAt >= start && s.SubmittedAt < end),
+                Overdue = _context.PlanTasks.Count(t => t.Plan.StudentId == e.StudentId && !t.Plan.IsArchived && t.DueDate < today &&
+                    (t.Status == PlanTaskStatus.Pending || t.Status == PlanTaskStatus.Returned)),
+                NewAyahs = _context.PlanTasks.Where(t => t.Plan.StudentId == e.StudentId && t.Type == TaskType.NewMaterial &&
+                    t.Status == PlanTaskStatus.Completed && t.CompletedAt >= start && t.CompletedAt < end).Sum(t => (int?)(t.AyahTo - t.AyahFrom + 1)) ?? 0,
+                LastActivity = _context.Submissions.Where(s => s.PlanTask.Plan.StudentId == e.StudentId).Max(s => (DateTime?)s.SubmittedAt),
+            })
+            .OrderBy(x => x.Name)
+            .ToListAsync(ct);
+        var appointmentsByStatus = await _context.Appointments
+            .Where(a => a.TeacherId == id && a.StartAt >= start && a.StartAt < end)
+            .GroupBy(a => a.Status)
+            .Select(g => new { Status = g.Key, Count = g.Count() })
+            .ToListAsync(ct);
+        var inactive = rows.Where(r => r.LastActivity is null || r.LastActivity < inactiveSince).ToList();
+
+        return Render("Izvještaj o radu učitelja / grupe", from, to, col =>
+        {
+            col.Item().Element(c => KeyValues(c,
+                ("Učitelj", teacherName),
+                ("Broj učenika", rows.Count.ToString()),
+                ("Ukupno predaja", rows.Sum(r => r.Submissions).ToString()),
+                ("Novo naučeno (svi učenici)", $"{rows.Sum(r => r.NewAyahs)} ajeta")));
+
+            col.Item().Element(c => Section(c, "Po učeniku"));
+            col.Item().Element(c => SimpleTable(c, ["Učenik", "Predaje", "Prosjek", "Zakašnjele predaje", "Istekao rok", "Novo naučeno"],
+                rows.Select(r => new[] { r.Name, r.Submissions.ToString(), r.Average?.ToString("0.00") ?? "—", r.Late.ToString(),
+                    r.Overdue.ToString(), $"{r.NewAyahs} ajeta" })));
+
+            col.Item().Element(c => Section(c, "Termini po statusu"));
+            col.Item().Element(c => SimpleTable(c, ["Status", "Broj termina"],
+                Enum.GetValues<AppointmentStatus>().Select(s => new[]
+                    { StatusNames.Of(s), (appointmentsByStatus.FirstOrDefault(x => x.Status == s)?.Count ?? 0).ToString() })));
+
+            col.Item().Element(c => Section(c, "Učenici bez aktivnosti duže od 7 dana"));
+            col.Item().Element(c => SimpleTable(c, ["Učenik", "Zadnja predaja"],
+                inactive.Select(r => new[] { r.Name, r.LastActivity is { } d ? _clock.ToLocal(d).ToString("dd.MM.yyyy.") : "nema predaja" })));
+        });
+    }
+
+    private (DateTime Start, DateTime End) Range(DateOnly from, DateOnly to)
+    {
+        if (to < from)
+            throw new UserException("Datum „do“ ne može biti prije datuma „od“.");
+        if (to.DayNumber - from.DayNumber > 366)
+            throw new UserException("Period izvještaja može biti najviše godinu dana.");
+        return (_clock.ToUtc(from, TimeOnly.MinValue), _clock.ToUtc(to.AddDays(1), TimeOnly.MinValue));
+    }
+
+    private byte[] Render(string title, DateOnly from, DateOnly to, Action<ColumnDescriptor> content) =>
+        Document.Create(document => document.Page(page =>
+        {
+            page.Size(PageSizes.A4);
+            page.Margin(36);
+            page.DefaultTextStyle(t => t.FontSize(10));
+            page.Header().Column(h =>
+            {
+                h.Item().Text("Irteqi — akademija za hifz").FontSize(9).FontColor(Colors.Grey.Darken1);
+                h.Item().Text(title).FontSize(18).Bold().FontColor(Accent);
+                h.Item().Text($"Period: {from:dd.MM.yyyy.} – {to:dd.MM.yyyy.}").FontSize(10);
+                h.Item().PaddingTop(4).LineHorizontal(1).LineColor(Accent);
+            });
+            page.Content().PaddingTop(10).Column(col =>
+            {
+                col.Spacing(6);
+                content(col);
+            });
+            page.Footer().Row(f =>
+            {
+                f.RelativeItem().Text($"Napravljeno: {_clock.Format(DateTime.UtcNow)}").FontSize(8).FontColor(Colors.Grey.Darken1);
+                f.RelativeItem().AlignRight().Text(t =>
+                {
+                    t.DefaultTextStyle(s => s.FontSize(8).FontColor(Colors.Grey.Darken1));
+                    t.Span("Stranica ");
+                    t.CurrentPageNumber();
+                    t.Span(" od ");
+                    t.TotalPages();
+                });
+            });
+        })).GeneratePdf();
+
+    private static void Section(IContainer c, string title) =>
+        c.PaddingTop(8).Text(title).FontSize(12).SemiBold().FontColor(Accent);
+
+    private static void KeyValues(IContainer c, params (string Key, string Value)[] rows) =>
+        c.Table(t =>
+        {
+            t.ColumnsDefinition(d =>
+            {
+                d.ConstantColumn(170);
+                d.RelativeColumn();
+            });
+            foreach (var (key, value) in rows)
+            {
+                t.Cell().PaddingVertical(2).Text(key).FontColor(Colors.Grey.Darken2);
+                t.Cell().PaddingVertical(2).Text(value).SemiBold();
+            }
+        });
+
+    private static void SimpleTable(IContainer c, string[] headers, IEnumerable<string[]> rows)
+    {
+        var list = rows.ToList();
+        if (list.Count == 0)
+        {
+            c.Text("Nema podataka za ovaj period.").Italic().FontColor(Colors.Grey.Darken1);
+            return;
+        }
+        c.Table(t =>
+        {
+            t.ColumnsDefinition(d =>
+            {
+                foreach (var _ in headers)
+                    d.RelativeColumn();
+            });
+            t.Header(h =>
+            {
+                foreach (var header in headers)
+                    h.Cell().Background(Colors.Grey.Lighten3).Padding(4).Text(header).SemiBold();
+            });
+            foreach (var row in list)
+                foreach (var cell in row)
+                    t.Cell().BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(4).Text(cell);
+        });
+    }
+
+    /// <summary>Jednostavan horizontalni grafikon: dužina trake je srazmjerna broju.</summary>
+    private static void BarChart(IContainer c, List<(string Label, int Count, string Color)> data)
+    {
+        if (data.Count == 0)
+        {
+            c.Text("Nema označenih grešaka u ovom periodu.").Italic().FontColor(Colors.Grey.Darken1);
+            return;
+        }
+        var max = data.Max(x => x.Count);
+        c.Column(col =>
+        {
+            col.Spacing(3);
+            foreach (var (label, count, color) in data)
+            {
+                col.Item().Row(r =>
+                {
+                    r.ConstantItem(130).Text(label);
+                    r.RelativeItem().Row(bar =>
+                    {
+                        bar.RelativeItem(Math.Max(count, 0.001f)).Height(12).Background(color);
+                        bar.RelativeItem(Math.Max(max - count, 0.001f));
+                    });
+                    r.ConstantItem(40).AlignRight().Text(count.ToString()).SemiBold();
+                });
+            }
+        });
+    }
+
+    private static string Tasks(int n) => (n % 10, n % 100) switch
+    {
+        (1, not 11) => "zadatak",
+        (>= 2 and <= 4, < 12 or > 14) => "zadatka",
+        _ => "zadataka",
+    };
+
+    private static string GoalName(StudyGoal goal) => goal switch
+    {
+        StudyGoal.WholeQuran => "Cijeli Kur'an",
+        StudyGoal.JuzAmma => "Džuz Amma",
+        _ => "Odabrane sure",
+    };
+}

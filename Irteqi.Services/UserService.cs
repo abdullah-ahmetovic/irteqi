@@ -6,6 +6,7 @@ using Irteqi.Model.SearchObjects;
 using Irteqi.Services.BaseServices;
 using Irteqi.Services.Database;
 using Irteqi.Services.Interfaces;
+using Irteqi.Services.Storage;
 using Mapster;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -23,6 +24,11 @@ public interface IUserService : IService<UserResponse, UserSearchObject>
     Task<UserResponse> GetMeAsync(CancellationToken ct = default);
     Task<UserResponse> UpdateMeAsync(ProfileUpdateRequest request, CancellationToken ct = default);
     Task ChangeMyPasswordAsync(ChangePasswordRequest request, CancellationToken ct = default);
+
+    /// <summary>Slika profila: korisnik mijenja svoju, administrator i slike učitelja/administratora.</summary>
+    Task<UserResponse> SetImageAsync(int userId, Stream content, string contentType, long length, CancellationToken ct = default);
+    /// <summary>Slika profila uz provjeru prava (vlastita, učitelja i administratora svima, učenika njegovom učitelju i administratoru).</summary>
+    Task<(Stream Stream, string MimeType)> OpenImageAsync(int userId, CancellationToken ct = default);
 }
 
 /// <summary>
@@ -33,11 +39,16 @@ public class UserService : BaseService<UserResponse, UserSearchObject, User>, IU
 {
     private readonly ICurrentUserService _currentUser;
     private readonly IPasswordHasher<User> _hasher;
+    private readonly IFileStorage _storage;
+    private readonly IAccessService _access;
 
-    public UserService(IrteqiDbContext context, ICurrentUserService currentUser, IPasswordHasher<User> hasher) : base(context)
+    public UserService(IrteqiDbContext context, ICurrentUserService currentUser, IPasswordHasher<User> hasher, IFileStorage storage,
+        IAccessService access) : base(context)
     {
         _currentUser = currentUser;
         _hasher = hasher;
+        _storage = storage;
+        _access = access;
     }
 
     protected override IQueryable<User> AddInclude(IQueryable<User> query) =>
@@ -185,6 +196,37 @@ public class UserService : BaseService<UserResponse, UserSearchObject, User>, IU
             throw new UserException("Stara lozinka nije tačna.");
         user.PasswordHash = _hasher.HashPassword(user, request.NewPassword);
         await Context.SaveChangesAsync(ct);
+    }
+
+    public async Task<UserResponse> SetImageAsync(int userId, Stream content, string contentType, long length, CancellationToken ct = default)
+    {
+        var user = await Context.Users.Include(x => x.UserRoles).ThenInclude(x => x.Role)
+            .FirstOrDefaultAsync(x => x.Id == userId, ct) ?? throw new NotFoundException("Korisnik ne postoji.");
+        var isSelf = userId == _currentUser.UserId;
+        var adminEditsStaff = _currentUser.IsInRole(Roles.Admin) && !user.UserRoles.Any(r => r.Role.Name == Roles.Student);
+        if (!isSelf && !adminEditsStaff)
+            throw new ForbiddenException("Možete mijenjati samo svoju sliku profila.");
+
+        var newPath = await ImageFileValidator.ValidateAndSaveAsync(_storage, content, contentType, length, "users", ct);
+        var oldPath = user.ImagePath;
+        user.ImagePath = newPath;
+        await Context.SaveChangesAsync(ct);
+        if (oldPath is not null)
+            _storage.Delete(oldPath);
+        return await GetByIdAsync(userId, ct);
+    }
+
+    public async Task<(Stream Stream, string MimeType)> OpenImageAsync(int userId, CancellationToken ct = default)
+    {
+        var user = await Context.Users.AsNoTracking()
+            .Where(x => x.Id == userId)
+            .Select(x => new { x.ImagePath, IsStudent = x.UserRoles.Any(r => r.Role.Name == Roles.Student) })
+            .FirstOrDefaultAsync(ct) ?? throw new NotFoundException("Korisnik ne postoji.");
+        if (user.IsStudent)
+            await _access.EnsureCanViewStudentAsync(userId, ct);
+        if (user.ImagePath is null)
+            throw new NotFoundException("Korisnik nema sliku profila.");
+        return (_storage.OpenRead(user.ImagePath), ImageFileValidator.MimeTypeOf(user.ImagePath));
     }
 
     private static void ApplyPersonalData(User user, UserDataRequest request)

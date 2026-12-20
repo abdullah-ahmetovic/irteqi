@@ -1,0 +1,78 @@
+# Irteqi: SQL Server + RabbitMQ + SMTP (smtp4dev) + API + Worker.
+# Pokretanje: docker compose up -d --build   (sva konfiguracija je u .env)
+name: irteqi
+
+services:
+  irteqi-sql:
+    image: mcr.microsoft.com/mssql/server:2022-CU27-ubuntu-22.04
+    container_name: irteqi-sql
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Developer
+      MSSQL_SA_PASSWORD: ${SQL_PASSWORD}
+    ports:
+      - "1401:1433"
+    volumes:
+      - sql-data:/var/opt/mssql
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -C -Q \"SELECT 1\" || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+
+  irteqi-rabbitmq:
+    image: rabbitmq:3.13.7-management
+    container_name: irteqi-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+  irteqi-mail:
+    image: rnwood/smtp4dev:3.16.1
+    container_name: irteqi-mail
+    ports:
+      - "5080:80"
+      - "2525:25"
+
+  irteqi-api:
+    build:
+      context: .
+      dockerfile: Irteqi.API/Dockerfile
+    image: irteqi-api:1.0.0
+    container_name: irteqi-api
+    env_file: .env
+    ports:
+      - "5000:5000"
+    volumes:
+      - storage:/app/storage
+    depends_on:
+      irteqi-sql:
+        condition: service_healthy
+      irteqi-rabbitmq:
+        condition: service_healthy
+
+  irteqi-worker:
+    build:
+      context: .
+      dockerfile: Irteqi.Worker/Dockerfile
+    image: irteqi-worker:1.0.0
+    container_name: irteqi-worker
+    env_file: .env
+    depends_on:
+      irteqi-rabbitmq:
+        condition: service_healthy
+      irteqi-mail:
+        condition: service_started
+
+volumes:
+  sql-data:
+  storage:

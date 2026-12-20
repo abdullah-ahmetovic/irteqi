@@ -1,8 +1,10 @@
 using Irteqi.Model;
+using Irteqi.Model.Exceptions;
 using Irteqi.Model.Requests;
 using Irteqi.Model.Responses;
 using Irteqi.Model.SearchObjects;
 using Irteqi.Services;
+using Irteqi.Services.Storage;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -55,6 +57,24 @@ public class UsersController : ControllerBase
     [HttpPut("me")]
     public Task<UserResponse> UpdateMe([FromBody] ProfileUpdateRequest request, CancellationToken ct) =>
         _service.UpdateMeAsync(request, ct);
+
+    /// <summary>Nova slika profila (multipart: image). Korisnik svoju, administrator učitelja ili administratora.</summary>
+    [HttpPut("{id:int}/image")]
+    [RequestSizeLimit(ImageFileValidator.MaxBytes + 512 * 1024)]
+    public async Task<UserResponse> SetImage(int id, IFormFile? image, CancellationToken ct)
+    {
+        if (image is null)
+            throw new UserException("Odaberite sliku.");
+        await using var stream = image.OpenReadStream();
+        return await _service.SetImageAsync(id, stream, image.ContentType, image.Length, ct);
+    }
+
+    [HttpGet("{id:int}/image")]
+    public async Task<IActionResult> GetImage(int id, CancellationToken ct)
+    {
+        var (stream, mimeType) = await _service.OpenImageAsync(id, ct);
+        return File(stream, mimeType);
+    }
 
     [HttpPut("me/password")]
     public async Task<IActionResult> ChangeMyPassword([FromBody] ChangePasswordRequest request, CancellationToken ct)

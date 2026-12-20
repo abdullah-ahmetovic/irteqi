@@ -11,6 +11,15 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Irteqi.Services;
 
+/// <summary>
+/// Korisnici kojima je u ovom zahtjevu dodana notifikacija. Nakon uspješnog zahtjeva API im preko SignalR-a
+/// javlja novi broj nepročitanih (tako se ne šalje ništa ako se transakcija poništi).
+/// </summary>
+public class NotificationOutbox
+{
+    public HashSet<int> UserIds { get; } = new();
+}
+
 public interface INotificationService
 {
     /// <summary>Dodaje notifikaciju u kontekst; snima je pozivalac zajedno sa promjenom koja ju je izazvala.</summary>
@@ -20,6 +29,7 @@ public interface INotificationService
 
     Task<PagedResult<NotificationResponse>> GetMineAsync(NotificationSearchObject search, CancellationToken ct = default);
     Task<int> CountUnreadAsync(CancellationToken ct = default);
+    Task<int> CountUnreadForUserAsync(int userId, CancellationToken ct = default);
     Task MarkReadAsync(int id, CancellationToken ct = default);
     Task MarkAllReadAsync(CancellationToken ct = default);
 }
@@ -28,14 +38,18 @@ public class NotificationService : INotificationService
 {
     private readonly IrteqiDbContext _context;
     private readonly ICurrentUserService _currentUser;
+    private readonly NotificationOutbox _outbox;
 
-    public NotificationService(IrteqiDbContext context, ICurrentUserService currentUser)
+    public NotificationService(IrteqiDbContext context, ICurrentUserService currentUser, NotificationOutbox outbox)
     {
         _context = context;
         _currentUser = currentUser;
+        _outbox = outbox;
     }
 
-    public void Add(int userId, string title, string body, NotificationType type, AuditEntityType? linkType = null, int? linkId = null) =>
+    public void Add(int userId, string title, string body, NotificationType type, AuditEntityType? linkType = null, int? linkId = null)
+    {
+        _outbox.UserIds.Add(userId);
         _context.Notifications.Add(new Notification
         {
             UserId = userId,
@@ -46,6 +60,7 @@ public class NotificationService : INotificationService
             LinkEntityType = linkType,
             LinkEntityId = linkId,
         });
+    }
 
     public async Task AddForRoleAsync(string role, string title, string body, NotificationType type, AuditEntityType? linkType = null,
         int? linkId = null, CancellationToken ct = default)
@@ -69,8 +84,10 @@ public class NotificationService : INotificationService
             .ToPagedResultAsync(search, ct);
     }
 
-    public Task<int> CountUnreadAsync(CancellationToken ct = default) =>
-        _context.Notifications.CountAsync(x => x.UserId == _currentUser.UserId && !x.IsRead, ct);
+    public Task<int> CountUnreadAsync(CancellationToken ct = default) => CountUnreadForUserAsync(_currentUser.UserId, ct);
+
+    public Task<int> CountUnreadForUserAsync(int userId, CancellationToken ct = default) =>
+        _context.Notifications.CountAsync(x => x.UserId == userId && !x.IsRead, ct);
 
     public async Task MarkReadAsync(int id, CancellationToken ct = default)
     {

@@ -1,0 +1,8 @@
+**/bin/
+**/obj/
+**/storage/
+**/.vs/
+.git/
+.env
+UI/
+*.md

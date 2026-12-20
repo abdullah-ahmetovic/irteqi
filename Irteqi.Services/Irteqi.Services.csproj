@@ -13,6 +13,8 @@
     </PackageReference>
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.16" />
     <PackageReference Include="Microsoft.Extensions.Identity.Core" Version="10.0.16" />
+    <PackageReference Include="QuestPDF" Version="2026.9.2" />
+    <PackageReference Include="RabbitMQ.Client" Version="7.3.1" />
   </ItemGroup>
 
   <PropertyGroup>
@@ -23,6 +25,8 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Database\Seed\quran.json" />
+    <!-- Slike i snimci za testne podatke: kopiraju se uz aplikaciju (i u Docker image), seeder ih prebacuje u STORAGE_PATH. -->
+    <None Include="Database\Seed\Assets\**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

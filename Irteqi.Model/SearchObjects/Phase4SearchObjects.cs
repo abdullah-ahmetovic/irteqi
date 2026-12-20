@@ -29,3 +29,8 @@ public class AppointmentSearchObject : BaseSearchObject
     /// <summary>true = nadolazeći, false = prošli, null = svi.</summary>
     public bool? Upcoming { get; set; }
 }
+
+public class NewsSearchObject : BaseSearchObject
+{
+    public string? Title { get; set; }
+}
