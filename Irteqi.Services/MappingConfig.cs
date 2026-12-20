@@ -14,5 +14,8 @@ public static class MappingConfig
     {
         TypeAdapterConfig<User, UserResponse>.NewConfig()
             .Map(d => d.Roles, s => s.UserRoles.Select(r => r.Role.Name).ToList());
+
+        TypeAdapterConfig<Ayah, AyahResponse>.NewConfig()
+            .Map(d => d.Words, s => AyahWords.Split(s.ArabicText));
     }
 }

@@ -69,4 +69,6 @@ public class AyahResponse
     public string ArabicText { get; set; } = null!;
     public int JuzNumber { get; set; }
     public int PageNumber { get; set; }
+    /// <summary>Riječi ajeta za označavanje grešaka (WordIndex = pozicija u ovoj listi).</summary>
+    public List<string> Words { get; set; } = new();
 }

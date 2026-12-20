@@ -1,0 +1,161 @@
+using Irteqi.Model.Enums;
+using Irteqi.Model.Responses;
+using Irteqi.Services.Database;
+using Microsoft.EntityFrameworkCore;
+
+namespace Irteqi.Services.Recommender;
+
+public interface IRecommendationService
+{
+    /// <summary>Top 5 dijelova za ponavljanje sa objašnjenjem (učitelj za svog učenika, učenik za sebe).</summary>
+    Task<RecommendationsResponse> GetForStudentAsync(int studentId, CancellationToken ct = default);
+}
+
+/// <summary>
+/// „Preporučeno za ponavljanje“: ponderisano bodovanje prioriteta + SM-2.
+/// prioritet = 0,45·zakašnjenje + 0,35·greške + 0,20·slaba ocjena (svaki faktor 0–1).
+/// Vraća najviše 5 segmenata sa prioritetom ≥ 0,35 koji nisu već u otvorenom zadatku ponavljanja.
+/// Detaljan opis: recommender-dokumentacija.md u repozitoriju.
+/// </summary>
+public class RecommendationService : IRecommendationService
+{
+    public const double WeightOverdue = 0.45;
+    public const double WeightMistakes = 0.35;
+    public const double WeightGrade = 0.20;
+    public const double MinPriority = 0.35;
+    public const double MinContributionForExplanation = 0.08;
+    public const int MaxItems = 5;
+    /// <summary>Koliko zadnjih predaja se gleda za greške.</summary>
+    public const int RecentSubmissions = 3;
+
+    private readonly IrteqiDbContext _context;
+    private readonly IAccessService _access;
+
+    public RecommendationService(IrteqiDbContext context, IAccessService access)
+    {
+        _context = context;
+        _access = access;
+    }
+
+    public async Task<RecommendationsResponse> GetForStudentAsync(int studentId, CancellationToken ct = default)
+    {
+        await _access.EnsureCanViewStudentAsync(studentId, ct);
+
+        var segments = await _context.MemorizedSegments.AsNoTracking().Include(x => x.Surah)
+            .Where(x => x.StudentId == studentId)
+            .OrderBy(x => x.MemorizedAt).ThenBy(x => x.Id)
+            .ToListAsync(ct);
+        if (segments.Count == 0)
+            return new RecommendationsResponse { Message = "Preporuke će se pojaviti nakon prvog naučenog gradiva." };
+
+        // Svi signali za učenika učitavaju se sa tri upita (bez upita po segmentu).
+        var openRevisionTasks = await _context.PlanTasks.AsNoTracking()
+            .Where(t => t.Plan.StudentId == studentId && t.Type == TaskType.Revision &&
+                        (t.Status == PlanTaskStatus.Pending || t.Status == PlanTaskStatus.Submitted || t.Status == PlanTaskStatus.Returned))
+            .Select(t => new { t.SurahId, t.AyahFrom, t.AyahTo })
+            .ToListAsync(ct);
+
+        var reviewedSubmissions = await _context.Submissions.AsNoTracking()
+            .Where(s => s.PlanTask.Plan.StudentId == studentId && s.Review != null)
+            .Select(s => new
+            {
+                s.SubmittedAt,
+                s.PlanTask.SurahId,
+                s.PlanTask.AyahFrom,
+                s.PlanTask.AyahTo,
+                s.Review!.Grade,
+                s.Review.ReviewedAt,
+                Mistakes = s.Review.Mistakes.Select(m => new { m.Ayah.NumberInSurah, TypeName = m.MistakeType.Name }).ToList(),
+            })
+            .ToListAsync(ct);
+
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var items = new List<RecommendationResponse>();
+
+        foreach (var seg in segments)
+        {
+            if (openRevisionTasks.Any(t => t.SurahId == seg.SurahId && SegmentValidator.Overlaps(t.AyahFrom, t.AyahTo, seg.AyahFrom, seg.AyahTo)))
+                continue;
+
+            // Predaje čiji zadatak pokriva (dio) segmenta, od najnovije.
+            var covering = reviewedSubmissions
+                .Where(s => s.SurahId == seg.SurahId && SegmentValidator.Overlaps(s.AyahFrom, s.AyahTo, seg.AyahFrom, seg.AyahTo))
+                .OrderByDescending(s => s.SubmittedAt)
+                .ToList();
+
+            // 1) Zakašnjenje: koliko je puta prekoračen preporučeni razmak (najviše 3×). Bez ponavljanja → 1.
+            int? daysSince = seg.LastRevisedAt is null ? null : today.DayNumber - DateOnly.FromDateTime(seg.LastRevisedAt.Value).DayNumber;
+            var overdue = daysSince is null ? 1.0 : Math.Min((double)daysSince.Value / Math.Max(seg.IntervalDays, 1), 3) / 3;
+
+            // 2) Greške u zadnje 3 predaje, samo one na ajetima ovog segmenta (5 i više grešaka → 1).
+            var recentMistakes = covering.Take(RecentSubmissions)
+                .SelectMany(s => s.Mistakes)
+                .Where(m => m.NumberInSurah >= seg.AyahFrom && m.NumberInSurah <= seg.AyahTo)
+                .ToList();
+            var mistakes = Math.Min(recentMistakes.Count / 5.0, 1);
+
+            // 3) Slaba zadnja ocjena učitelja (5 → 0, 1 → 1). Bez ocjene → 0,5.
+            var lastGrade = covering.OrderByDescending(s => s.ReviewedAt).Select(s => (int?)s.Grade).FirstOrDefault();
+            var weakGrade = lastGrade is null ? 0.5 : (5 - lastGrade.Value) / 4.0;
+
+            var priority = WeightOverdue * overdue + WeightMistakes * mistakes + WeightGrade * weakGrade;
+            if (priority < MinPriority)
+                continue;
+
+            items.Add(new RecommendationResponse
+            {
+                MemorizedSegmentId = seg.Id,
+                SurahId = seg.SurahId,
+                SurahName = seg.Surah.NameBosnian,
+                AyahFrom = seg.AyahFrom,
+                AyahTo = seg.AyahTo,
+                Priority = Math.Round(priority, 2),
+                OverdueFactor = Math.Round(overdue, 2),
+                MistakesFactor = Math.Round(mistakes, 2),
+                WeakGradeFactor = Math.Round(weakGrade, 2),
+                LastRevisedAt = seg.LastRevisedAt,
+                IntervalDays = seg.IntervalDays,
+                Explanations = Explain(daysSince, seg.IntervalDays, overdue, recentMistakes.Select(m => m.TypeName).ToList(), mistakes, lastGrade, weakGrade),
+            });
+        }
+
+        // Najveći prioritet prvi; kod jednakog prioriteta ranije naučeno ima prednost (lista je već tako poredana).
+        return new RecommendationsResponse
+        {
+            Items = items.OrderByDescending(x => x.Priority).Take(MaxItems).ToList(),
+            Message = items.Count == 0 ? "Trenutno nema dijelova kojima je potrebno ponavljanje." : null,
+        };
+    }
+
+    /// <summary>Rečenica za svaki faktor koji u prioritet donosi najmanje 0,08.</summary>
+    private static List<string> Explain(int? daysSince, int interval, double overdue, List<string> mistakeTypes, double mistakes,
+        int? lastGrade, double weakGrade)
+    {
+        var result = new List<string>();
+        if (WeightOverdue * overdue >= MinContributionForExplanation)
+        {
+            result.Add(daysSince is null
+                ? "Još nema evidentiranih ponavljanja za ovaj dio."
+                : $"Prošlo je {daysSince} {Days(daysSince.Value)} od zadnjeg ponavljanja (preporučeni razmak: {interval} {Days(interval)}).");
+        }
+        if (WeightMistakes * mistakes >= MinContributionForExplanation)
+        {
+            var mostCommon = mistakeTypes.GroupBy(x => x).OrderByDescending(g => g.Count()).First().Key;
+            result.Add($"{mistakeTypes.Count} {Mistakes(mistakeTypes.Count)} u zadnje {RecentSubmissions} predaje (najčešće: {mostCommon}).");
+        }
+        if (WeightGrade * weakGrade >= MinContributionForExplanation)
+        {
+            result.Add(lastGrade is null ? "Još nema ocjene učitelja za ovaj dio." : $"Zadnja ocjena učitelja: {lastGrade}/5.");
+        }
+        return result;
+    }
+
+    private static string Days(int n) => n % 10 == 1 && n % 100 != 11 ? "dan" : "dana";
+
+    private static string Mistakes(int n) => (n % 10, n % 100) switch
+    {
+        (1, not 11) => "greška",
+        (>= 2 and <= 4, < 12 or > 14) => "greške",
+        _ => "grešaka",
+    };
+}
