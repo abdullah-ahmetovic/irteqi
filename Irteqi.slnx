@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="Irteqi.API/Irteqi.API.csproj" />
+  <Project Path="Irteqi.Model/Irteqi.Model.csproj" />
+  <Project Path="Irteqi.Services/Irteqi.Services.csproj" />
+  <Project Path="Irteqi.Worker/Irteqi.Worker.csproj" />
+</Solution>
