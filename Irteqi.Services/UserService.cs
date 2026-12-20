@@ -1,0 +1,212 @@
+using Irteqi.Model;
+using Irteqi.Model.Exceptions;
+using Irteqi.Model.Requests;
+using Irteqi.Model.Responses;
+using Irteqi.Model.SearchObjects;
+using Irteqi.Services.BaseServices;
+using Irteqi.Services.Database;
+using Irteqi.Services.Interfaces;
+using Mapster;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+
+namespace Irteqi.Services;
+
+public interface IUserService : IService<UserResponse, UserSearchObject>
+{
+    Task<UserResponse> InsertAsync(UserInsertRequest request, CancellationToken ct = default);
+    Task<UserResponse> UpdateAsync(int id, UserUpdateRequest request, CancellationToken ct = default);
+    /// <summary>Briše korisnika bez zapisa; korisnika sa zapisima deaktivira. Vraća poruku šta je urađeno.</summary>
+    Task<string> DeleteOrDeactivateAsync(int id, CancellationToken ct = default);
+    Task<UserResponse> SetBlockedAsync(int id, bool blocked, CancellationToken ct = default);
+
+    Task<UserResponse> GetMeAsync(CancellationToken ct = default);
+    Task<UserResponse> UpdateMeAsync(ProfileUpdateRequest request, CancellationToken ct = default);
+    Task ChangeMyPasswordAsync(ChangePasswordRequest request, CancellationToken ct = default);
+}
+
+/// <summary>
+/// Upravljanje korisnicima. Administrator kreira učitelje i administratore (učenik se registruje sam);
+/// svaki korisnik mijenja samo svoj profil i lozinku (Id uvijek iz tokena).
+/// </summary>
+public class UserService : BaseService<UserResponse, UserSearchObject, User>, IUserService
+{
+    private readonly ICurrentUserService _currentUser;
+    private readonly IPasswordHasher<User> _hasher;
+
+    public UserService(IrteqiDbContext context, ICurrentUserService currentUser, IPasswordHasher<User> hasher) : base(context)
+    {
+        _currentUser = currentUser;
+        _hasher = hasher;
+    }
+
+    protected override IQueryable<User> AddInclude(IQueryable<User> query) =>
+        query.Include(x => x.City).Include(x => x.TeacherProfile).Include(x => x.UserRoles).ThenInclude(x => x.Role);
+
+    protected override IQueryable<User> AddFilter(UserSearchObject search, IQueryable<User> query)
+    {
+        if (!string.IsNullOrWhiteSpace(search.Text))
+            query = query.Where(x => (x.FirstName + " " + x.LastName).Contains(search.Text) ||
+                                     x.Username.Contains(search.Text) || x.Email.Contains(search.Text));
+        if (!string.IsNullOrWhiteSpace(search.Role))
+            query = query.Where(x => x.UserRoles.Any(r => r.Role.Name == search.Role));
+        if (search.IsBlocked.HasValue)
+            query = query.Where(x => x.IsBlocked == search.IsBlocked);
+        return query;
+    }
+
+    protected override IQueryable<User> ApplyOrder(IQueryable<User> query) =>
+        query.OrderBy(x => x.LastName).ThenBy(x => x.FirstName).ThenBy(x => x.Id);
+
+    public async Task<UserResponse> InsertAsync(UserInsertRequest request, CancellationToken ct = default)
+    {
+        if (request.Role != Roles.Teacher && request.Role != Roles.Admin)
+            throw new UserException("Administrator može dodati samo učitelja ili administratora. Učenik se registruje sam.");
+        if (request.Role == Roles.Teacher && request.TeacherProfile is null)
+            throw new UserException("Za učitelja je potrebno unijeti kapacitet (broj učenika).");
+        await EnsureUniqueAsync(request.Username, request.Email, 0, ct);
+        await EnsureCityExistsAsync(request.CityId, ct);
+
+        var user = new User
+        {
+            FirstName = request.FirstName,
+            LastName = request.LastName,
+            Username = request.Username,
+            Email = request.Email,
+            Phone = request.Phone,
+            CityId = request.CityId,
+            IsActive = true,
+            CreatedAt = DateTime.UtcNow,
+        };
+        user.PasswordHash = _hasher.HashPassword(user, request.Password);
+        var role = await Context.Roles.SingleAsync(x => x.Name == request.Role, ct);
+        user.UserRoles.Add(new UserRole { Role = role });
+        if (request.Role == Roles.Teacher)
+            user.TeacherProfile = request.TeacherProfile!.Adapt<TeacherProfile>();
+
+        Context.Users.Add(user);
+        await Context.SaveChangesAsync(ct);
+        return await GetByIdAsync(user.Id, ct);
+    }
+
+    public async Task<UserResponse> UpdateAsync(int id, UserUpdateRequest request, CancellationToken ct = default)
+    {
+        var user = await Context.Users.Include(x => x.TeacherProfile).Include(x => x.UserRoles).ThenInclude(x => x.Role)
+            .FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw new NotFoundException("Korisnik ne postoji.");
+        if (user.UserRoles.Any(r => r.Role.Name == Roles.Student))
+            throw new UserException("Podatke učenika mijenja sam učenik kroz mobilnu aplikaciju.");
+        await EnsureUniqueAsync(user.Username, request.Email, id, ct);
+        await EnsureCityExistsAsync(request.CityId, ct);
+
+        ApplyPersonalData(user, request);
+
+        // Administrator ne unosi staru lozinku; nova se postavlja samo ako je uključeno „Izmijeni lozinku“.
+        if (request.ChangePassword)
+        {
+            if (string.IsNullOrEmpty(request.Password))
+                throw new UserException("Unesite novu lozinku.");
+            user.PasswordHash = _hasher.HashPassword(user, request.Password);
+        }
+
+        if (user.TeacherProfile is not null && request.TeacherProfile is not null)
+        {
+            var activeStudents = await Context.EnrollmentRequests.CountAsync(x =>
+                x.AssignedTeacherId == id && x.Status == Model.Enums.EnrollmentStatus.Confirmed, ct);
+            if (request.TeacherProfile.MaxStudents < activeStudents)
+                throw new UserException($"Kapacitet ne može biti manji od broja trenutnih učenika ({activeStudents}).");
+            request.TeacherProfile.Adapt(user.TeacherProfile);
+        }
+
+        await Context.SaveChangesAsync(ct);
+        return await GetByIdAsync(id, ct);
+    }
+
+    public async Task<string> DeleteOrDeactivateAsync(int id, CancellationToken ct = default)
+    {
+        if (id == _currentUser.UserId)
+            throw new UserException("Ne možete obrisati vlastiti nalog.");
+        var user = await Context.Users.Include(x => x.UserRoles).Include(x => x.TeacherProfile).Include(x => x.StudentProfile)
+            .FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw new NotFoundException("Korisnik ne postoji.");
+
+        var hasRecords =
+            await Context.EnrollmentRequests.AnyAsync(x => x.StudentId == id || x.AssignedTeacherId == id || x.DecidedById == id, ct) ||
+            await Context.Plans.AnyAsync(x => x.StudentId == id || x.TeacherId == id, ct) ||
+            await Context.Appointments.AnyAsync(x => x.StudentId == id || x.TeacherId == id, ct) ||
+            await Context.Reviews.AnyAsync(x => x.TeacherId == id, ct) ||
+            await Context.News.AnyAsync(x => x.AuthorId == id, ct) ||
+            await Context.StatusChangeLogs.AnyAsync(x => x.ChangedById == id, ct);
+
+        if (hasRecords)
+        {
+            user.IsActive = false;
+            await Context.SaveChangesAsync(ct);
+            return "Korisnik ima povezane zapise, pa je deaktiviran umjesto brisanja.";
+        }
+
+        // Korisnik bez ikakvih zapisa: brišu se i njegove pomoćne stavke.
+        await Context.Notifications.Where(x => x.UserId == id).ExecuteDeleteAsync(ct);
+        await Context.PasswordResetTokens.Where(x => x.UserId == id).ExecuteDeleteAsync(ct);
+        await Context.RevokedTokens.Where(x => x.UserId == id).ExecuteDeleteAsync(ct);
+        Context.UserRoles.RemoveRange(user.UserRoles);
+        if (user.TeacherProfile is not null) Context.TeacherProfiles.Remove(user.TeacherProfile);
+        if (user.StudentProfile is not null) Context.StudentProfiles.Remove(user.StudentProfile);
+        Context.Users.Remove(user);
+        await Context.SaveChangesAsync(ct);
+        return "Korisnik je obrisan.";
+    }
+
+    public async Task<UserResponse> SetBlockedAsync(int id, bool blocked, CancellationToken ct = default)
+    {
+        if (id == _currentUser.UserId)
+            throw new UserException("Ne možete blokirati vlastiti nalog.");
+        var user = await Context.Users.FindAsync([id], ct) ?? throw new NotFoundException("Korisnik ne postoji.");
+        // Blokiranom korisniku API odbija i već izdane tokene (provjera pri svakom zahtjevu).
+        user.IsBlocked = blocked;
+        await Context.SaveChangesAsync(ct);
+        return await GetByIdAsync(id, ct);
+    }
+
+    public Task<UserResponse> GetMeAsync(CancellationToken ct = default) => GetByIdAsync(_currentUser.UserId, ct);
+
+    public async Task<UserResponse> UpdateMeAsync(ProfileUpdateRequest request, CancellationToken ct = default)
+    {
+        var user = await Context.Users.FindAsync([_currentUser.UserId], ct) ?? throw new NotFoundException();
+        await EnsureUniqueAsync(user.Username, request.Email, user.Id, ct);
+        await EnsureCityExistsAsync(request.CityId, ct);
+        ApplyPersonalData(user, request);
+        await Context.SaveChangesAsync(ct);
+        return await GetByIdAsync(user.Id, ct);
+    }
+
+    public async Task ChangeMyPasswordAsync(ChangePasswordRequest request, CancellationToken ct = default)
+    {
+        var user = await Context.Users.FindAsync([_currentUser.UserId], ct) ?? throw new NotFoundException();
+        if (_hasher.VerifyHashedPassword(user, user.PasswordHash, request.OldPassword) == PasswordVerificationResult.Failed)
+            throw new UserException("Stara lozinka nije tačna.");
+        user.PasswordHash = _hasher.HashPassword(user, request.NewPassword);
+        await Context.SaveChangesAsync(ct);
+    }
+
+    private static void ApplyPersonalData(User user, UserDataRequest request)
+    {
+        user.FirstName = request.FirstName;
+        user.LastName = request.LastName;
+        user.Email = request.Email;
+        user.Phone = request.Phone;
+        user.CityId = request.CityId;
+    }
+
+    private async Task EnsureUniqueAsync(string username, string email, int id, CancellationToken ct)
+    {
+        if (await Context.Users.AnyAsync(x => x.Username == username && x.Id != id, ct))
+            throw new UserException("Korisničko ime je zauzeto.");
+        if (await Context.Users.AnyAsync(x => x.Email == email && x.Id != id, ct))
+            throw new UserException("Nalog sa ovim e-mailom već postoji.");
+    }
+
+    private async Task EnsureCityExistsAsync(int? cityId, CancellationToken ct)
+    {
+        if (cityId.HasValue && !await Context.Cities.AnyAsync(x => x.Id == cityId, ct))
+            throw new UserException("Odabrani grad ne postoji.");
+    }
+}
