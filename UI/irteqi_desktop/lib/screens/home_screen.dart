@@ -151,6 +151,7 @@ class _TeacherHomeState extends State<_TeacherHome> {
                               child: UserCell(userId: s.studentId, name: s.studentName, imagePath: s.studentImagePath, size: 28),
                             ),
                             Expanded(flex: 6, child: Text('${s.taskType.label} · ${s.surahName} ${Fmt.ayahRange(s.ayahFrom, s.ayahTo)}')),
+                            const SizedBox(width: 12),
                             Expanded(
                               flex: 4,
                               child: Text('${Fmt.shortDate(s.submittedAt)} ${Fmt.time(s.submittedAt)}\n${s.attemptNo}. pokušaj',

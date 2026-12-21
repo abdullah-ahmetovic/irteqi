@@ -69,7 +69,8 @@ class _LoginScreenState extends State<LoginScreen> {
                 children: [
                   Text('اِرْتَقِ',
                       textDirection: TextDirection.rtl,
-                      style: TextStyle(fontFamily: AppTheme.arabicFontFamily, fontSize: 88, height: 1.3, color: AppColors.accent)),
+                      style: TextStyle(fontFamily: AppTheme.arabicFontFamily, fontSize: 88, height: 1.6, color: AppColors.accent)),
+                  SizedBox(height: 8),
                   Text('Irteqi', style: TextStyle(fontSize: 40, fontWeight: FontWeight.w700, color: Colors.white)),
                   SizedBox(height: 10),
                   Text("Planiranje i praćenje hifza Kur'ana", style: TextStyle(fontSize: 16, color: Color(0xFFDCEBE5))),

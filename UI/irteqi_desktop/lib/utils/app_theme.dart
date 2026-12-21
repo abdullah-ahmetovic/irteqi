@@ -23,10 +23,10 @@ class AppColors {
 }
 
 class AppTheme {
-  static const fontFamily = 'Segoe UI';
+  static const fontFamily = 'Inter';
 
   /// Font za kur'anski tekst.
-  static const arabicFontFamily = 'Traditional Arabic';
+  static const arabicFontFamily = 'Amiri';
 
   static ThemeData get light {
     final scheme = ColorScheme.fromSeed(
@@ -50,8 +50,8 @@ class AppTheme {
       scaffoldBackgroundColor: AppColors.background,
       visualDensity: VisualDensity.standard,
       textTheme: const TextTheme(
-        bodyMedium: TextStyle(fontSize: 14, color: AppColors.text, height: 1.4),
-        bodyLarge: TextStyle(fontSize: 14, color: AppColors.text),
+        bodyMedium: TextStyle(fontSize: 14, color: AppColors.text, height: 1.4, letterSpacing: 0),
+        bodyLarge: TextStyle(fontSize: 14, color: AppColors.text, letterSpacing: 0),
       ),
       inputDecorationTheme: InputDecorationThemeData(
         isDense: true,
