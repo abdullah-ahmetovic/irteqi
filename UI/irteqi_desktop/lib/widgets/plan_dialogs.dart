@@ -89,6 +89,7 @@ class _PlanDialogState extends State<PlanDialog> {
       ],
       child: Form(
         key: _formKey,
+        autovalidateMode: AutovalidateMode.onUserInteractionIfError,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -349,6 +350,7 @@ class _TaskDialogState extends State<TaskDialog> {
     final today = DateTime.now();
     return Form(
       key: _formKey,
+      autovalidateMode: AutovalidateMode.onUserInteractionIfError,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -417,23 +419,20 @@ class _TaskDialogState extends State<TaskDialog> {
           if (_preview.isNotEmpty) ...[
             const SizedBox(height: 12),
             Container(
-              padding: const EdgeInsets.all(14),
-              constraints: const BoxConstraints(maxHeight: 220),
+              padding: const EdgeInsets.fromLTRB(14, 10, 4, 8),
               decoration: BoxDecoration(
                 color: AppColors.tableHeader,
                 border: Border.all(color: AppColors.border),
                 borderRadius: BorderRadius.circular(10),
               ),
-              child: SingleChildScrollView(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text('Tekst zadatka: ${_preview.length} ${Fmt.plural(_preview.length, 'ajet', 'ajeta', 'ajeta')}',
-                        style: const TextStyle(fontSize: 12, color: AppColors.faint)),
-                    const SizedBox(height: 6),
-                    QuranWords(ayahs: _preview),
-                  ],
-                ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text('Tekst zadatka: ${_preview.length} ${Fmt.plural(_preview.length, 'ajet', 'ajeta', 'ajeta')}',
+                      style: const TextStyle(fontSize: 12, color: AppColors.faint)),
+                  const SizedBox(height: 4),
+                  QuranTextBox(ayahs: _preview, maxLines: 3),
+                ],
               ),
             ),
           ],

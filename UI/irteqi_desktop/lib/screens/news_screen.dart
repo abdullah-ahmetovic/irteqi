@@ -218,6 +218,7 @@ class _NewsFormState extends State<_NewsForm> {
       actions: [IconButton(tooltip: 'Zatvori', onPressed: widget.onClose, icon: const Icon(Icons.close, size: 19))],
       child: Form(
         key: _formKey,
+        autovalidateMode: AutovalidateMode.onUserInteractionIfError,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

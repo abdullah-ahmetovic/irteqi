@@ -95,6 +95,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Widget _form() => Form(
         key: _formKey,
+        autovalidateMode: AutovalidateMode.onUserInteractionIfError,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -209,6 +210,7 @@ class _ResetPasswordDialogState extends State<_ResetPasswordDialog> {
       ],
       child: Form(
         key: _formKey,
+        autovalidateMode: AutovalidateMode.onUserInteractionIfError,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

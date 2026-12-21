@@ -46,7 +46,7 @@ public class RecommendationService : IRecommendationService
             .OrderBy(x => x.MemorizedAt).ThenBy(x => x.Id)
             .ToListAsync(ct);
         if (segments.Count == 0)
-            return new RecommendationsResponse { Message = "Preporuke će se pojaviti nakon prvog naučenog gradiva." };
+            return new RecommendationsResponse { Message = "Preporuke će se pojaviti nakon prvog odobrenog zadatka." };
 
         // Svi signali za učenika učitavaju se sa tri upita (bez upita po segmentu).
         var openRevisionTasks = await _context.PlanTasks.AsNoTracking()
@@ -136,16 +136,16 @@ public class RecommendationService : IRecommendationService
         {
             result.Add(daysSince is null
                 ? "Još nema evidentiranih ponavljanja za ovaj dio."
-                : $"Prošlo je {daysSince} {Days(daysSince.Value)} od zadnjeg ponavljanja (preporučeni razmak: {interval} {Days(interval)}).");
+                : $"Prošlo je {daysSince} {Days(daysSince.Value)} od posljednjeg ponavljanja (preporučeni razmak: {interval} {Days(interval)}).");
         }
         if (WeightMistakes * mistakes >= MinContributionForExplanation)
         {
             var mostCommon = mistakeTypes.GroupBy(x => x).OrderByDescending(g => g.Count()).First().Key;
-            result.Add($"{mistakeTypes.Count} {Mistakes(mistakeTypes.Count)} u zadnje {RecentSubmissions} predaje (najčešće: {mostCommon}).");
+            result.Add($"{mistakeTypes.Count} {Mistakes(mistakeTypes.Count)} u posljednje {RecentSubmissions} predaje (najčešće: {mostCommon}).");
         }
         if (WeightGrade * weakGrade >= MinContributionForExplanation)
         {
-            result.Add(lastGrade is null ? "Još nema ocjene učitelja za ovaj dio." : $"Zadnja ocjena učitelja: {lastGrade}/5.");
+            result.Add(lastGrade is null ? "Još nema ocjene učitelja za ovaj dio." : $"Posljednja ocjena učitelja: {lastGrade}/5.");
         }
         return result;
     }

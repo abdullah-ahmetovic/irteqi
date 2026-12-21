@@ -53,7 +53,7 @@ class DateField extends FormField<DateTime> {
     DateTime? lastDate,
     String hint = 'Odaberite datum',
   }) : super(
-          autovalidateMode: AutovalidateMode.onUserInteraction,
+          autovalidateMode: AutovalidateMode.onUserInteractionIfError,
           builder: (state) => InkWell(
             borderRadius: BorderRadius.circular(8),
             onTap: () async {
@@ -209,7 +209,7 @@ class SearchSelect<T> extends FormField<T> {
     required ValueChanged<T?> onChanged,
     String hint = 'Odaberite',
   }) : super(
-          autovalidateMode: AutovalidateMode.onUserInteraction,
+          autovalidateMode: AutovalidateMode.onUserInteractionIfError,
           builder: (state) => DropdownMenu<T>(
             enabled: enabled,
             initialSelection: state.value,

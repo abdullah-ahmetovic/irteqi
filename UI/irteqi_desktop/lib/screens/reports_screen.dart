@@ -120,7 +120,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SizedBox(width: 390, child: AppCard(title: 'Parametri izvještaja', child: Form(key: _formKey, child: _parameters()))),
+          SizedBox(width: 390, child: AppCard(title: 'Parametri izvještaja', child: Form(key: _formKey, autovalidateMode: AutovalidateMode.onUserInteractionIfError, child: _parameters()))),
           const SizedBox(width: 18),
           Expanded(child: _preview()),
         ],

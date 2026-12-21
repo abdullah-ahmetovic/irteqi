@@ -19,6 +19,9 @@ public interface IMemorizedSegmentService
     /// novo gradivo dodaje ili proširuje naučeni segment, a ponavljanje ažurira SM-2 stanje segmenata koje pokriva.
     /// </summary>
     Task ApplyApprovedTaskAsync(PlanTask task, int studentId, int grade, CancellationToken ct = default);
+
+    /// <summary>Vraćen zadatak ponavljanja: ocjena manja od 3 vraća razmak na jedan dan.</summary>
+    Task ApplyReturnedTaskAsync(PlanTask task, int studentId, int grade, CancellationToken ct = default);
 }
 
 public class MemorizedSegmentService : IMemorizedSegmentService
@@ -61,6 +64,23 @@ public class MemorizedSegmentService : IMemorizedSegmentService
             .ToPagedResultAsync(search, ct);
     }
 
+    public async Task ApplyReturnedTaskAsync(PlanTask task, int studentId, int grade, CancellationToken ct = default)
+    {
+        if (task.Type != TaskType.Revision)
+            return;
+        var sameSurah = await _context.MemorizedSegments
+            .Where(x => x.StudentId == studentId && x.SurahId == task.SurahId)
+            .ToListAsync(ct);
+        foreach (var segment in CoveredBy(task, sameSurah))
+            Sm2.ApplyReturned(segment, grade, DateTime.UtcNow);
+    }
+
+    /// <summary>Segmenti na koje se odnosi zadatak ponavljanja: segment iz zadatka ili svi koje raspon pokriva.</summary>
+    private static IEnumerable<MemorizedSegment> CoveredBy(PlanTask task, List<MemorizedSegment> sameSurah) =>
+        task.MemorizedSegmentId.HasValue
+            ? sameSurah.Where(x => x.Id == task.MemorizedSegmentId)
+            : sameSurah.Where(x => SegmentValidator.Overlaps(x.AyahFrom, x.AyahTo, task.AyahFrom, task.AyahTo));
+
     public async Task ApplyApprovedTaskAsync(PlanTask task, int studentId, int grade, CancellationToken ct = default)
     {
         var now = DateTime.UtcNow;
@@ -71,11 +91,7 @@ public class MemorizedSegmentService : IMemorizedSegmentService
 
         if (task.Type == TaskType.Revision)
         {
-            // Ponavljanje: SM-2 se primjenjuje na segment iz zadatka ili na sve segmente koje raspon pokriva.
-            var covered = task.MemorizedSegmentId.HasValue
-                ? sameSurah.Where(x => x.Id == task.MemorizedSegmentId).ToList()
-                : sameSurah.Where(x => SegmentValidator.Overlaps(x.AyahFrom, x.AyahTo, task.AyahFrom, task.AyahTo)).ToList();
-            foreach (var segment in covered)
+            foreach (var segment in CoveredBy(task, sameSurah))
                 Sm2.ApplyReview(segment, grade, now);
             return;
         }

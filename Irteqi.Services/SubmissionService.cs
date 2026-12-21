@@ -259,6 +259,10 @@ public class SubmissionService : ISubmissionService
             task.CompletedAt = DateTime.UtcNow;
             await _segments.ApplyApprovedTaskAsync(task, task.Plan.StudentId, request.Grade, ct);
         }
+        else
+        {
+            await _segments.ApplyReturnedTaskAsync(task, task.Plan.StudentId, request.Grade, ct);
+        }
 
         var segment = SegmentValidator.Describe(task.Surah.NameBosnian, task.AyahFrom, task.AyahTo);
         var approved = newStatus == PlanTaskStatus.Completed;

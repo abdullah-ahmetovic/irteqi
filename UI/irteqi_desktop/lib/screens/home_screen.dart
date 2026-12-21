@@ -14,6 +14,7 @@ import '../widgets/appointment_actions.dart';
 import '../widgets/bar_chart_view.dart';
 import '../widgets/common.dart';
 import '../widgets/master_screen.dart';
+import 'appointments_screen.dart';
 import 'submission_review_screen.dart';
 
 /// Početni ekran zavisi od uloge prijavljenog korisnika.
@@ -287,6 +288,7 @@ class _AdminHomeState extends State<_AdminHome> {
                   icon: Icons.calendar_today_outlined,
                   value: stats.appointmentsThisWeek,
                   label: '${Fmt.plural(stats.appointmentsThisWeek, 'termin', 'termina', 'termina')} ove sedmice',
+                  onTap: () => openDetails(context, const AppointmentsScreen()),
                 ),
               ]),
               const SizedBox(height: 18),

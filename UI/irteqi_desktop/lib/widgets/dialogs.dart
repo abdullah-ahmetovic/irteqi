@@ -212,6 +212,7 @@ class _ActionDialogState extends State<_ActionDialog> {
       ],
       child: Form(
         key: _formKey,
+        autovalidateMode: AutovalidateMode.onUserInteractionIfError,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

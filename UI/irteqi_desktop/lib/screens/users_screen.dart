@@ -301,7 +301,7 @@ class _UserDialogState extends State<_UserDialog> {
         children: [
           SizedBox(width: 150, child: _imageColumn()),
           const SizedBox(width: 20),
-          Expanded(child: Form(key: _formKey, child: _fields())),
+          Expanded(child: Form(key: _formKey, autovalidateMode: AutovalidateMode.onUserInteractionIfError, child: _fields())),
         ],
       ),
     );

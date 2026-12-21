@@ -202,12 +202,7 @@ class _SubmissionReviewScreenState extends State<SubmissionReviewScreen> {
                       title: 'Tekst zadatka',
                       subtitle: _canReview ? 'kliknite na riječ da označite grešku' : null,
                       actions: [for (final t in _usedTypes) _legend(t)],
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxHeight: 420),
-                        child: SingleChildScrollView(
-                          child: QuranWords(ayahs: _ayahs, mistakes: _mistakes, onWordTap: _canReview ? _markWord : null),
-                        ),
-                      ),
+                      child: QuranTextBox(ayahs: _ayahs, maxLines: 6, mistakes: _mistakes, onWordTap: _canReview ? _markWord : null),
                     ),
                     const SizedBox(height: 18),
                     Row(
@@ -329,6 +324,7 @@ class _SubmissionReviewScreenState extends State<SubmissionReviewScreen> {
         title: 'Ocjena',
         child: Form(
           key: _formKey,
+          autovalidateMode: AutovalidateMode.onUserInteractionIfError,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -472,6 +468,7 @@ class _MistakeDialogState extends State<_MistakeDialog> {
       ],
       child: Form(
         key: _formKey,
+        autovalidateMode: AutovalidateMode.onUserInteractionIfError,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

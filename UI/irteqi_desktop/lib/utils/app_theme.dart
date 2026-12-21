@@ -57,6 +57,7 @@ class AppTheme {
         isDense: true,
         filled: true,
         fillColor: Colors.white,
+        hoverColor: Colors.white,
         contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
         border: border(AppColors.borderStrong),
         enabledBorder: border(AppColors.borderStrong),

@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../models/appointment.dart';
 import '../models/enums.dart';
+import '../providers/auth_provider.dart';
 import '../providers/notification_provider.dart';
 import '../providers/process_providers.dart';
 import '../utils/formatters.dart';
@@ -34,6 +35,8 @@ class AppointmentActions extends StatelessWidget {
       runSpacing: 6,
       alignment: WrapAlignment.end,
       children: switch (a.status) {
+        // Administrator samo otkazuje; potvrđuje, odbija i označava održanim učitelj.
+        AppointmentStatus.pending || AppointmentStatus.confirmed when context.read<AuthProvider>().isAdmin => [_cancelButton(context)],
         AppointmentStatus.pending => [
             ActionButton(
               label: 'Potvrdi',
@@ -90,26 +93,31 @@ class AppointmentActions extends StatelessWidget {
                 'Termin je označen kao održan.',
               ),
             ),
-            ActionButton(
-              label: 'Otkaži',
-              small: true,
-              style: ActionStyle.danger,
-              onPressed: () => _run(
-                context,
-                confirmWithText(
-                  context,
-                  title: 'Otkazivanje termina',
-                  message: 'Otkazujete termin: $_description. Učenik će dobiti razlog.',
-                  confirmLabel: 'Otkaži termin',
-                  fieldLabel: 'Razlog otkazivanja',
-                  onConfirm: (reason) => provider.cancel(a.id, reason),
-                ),
-                'Termin je otkazan.',
-              ),
-            ),
+            _cancelButton(context),
           ],
         _ => const [],
       },
+    );
+  }
+
+  Widget _cancelButton(BuildContext context) {
+    final isAdmin = context.read<AuthProvider>().isAdmin;
+    return ActionButton(
+      label: 'Otkaži',
+      small: true,
+      style: ActionStyle.danger,
+      onPressed: () => _run(
+        context,
+        confirmWithText(
+          context,
+          title: 'Otkazivanje termina',
+          message: 'Otkazujete termin: $_description. ${isAdmin ? 'Učenik i učitelj će dobiti razlog.' : 'Učenik će dobiti razlog.'}',
+          confirmLabel: 'Otkaži termin',
+          fieldLabel: 'Razlog otkazivanja',
+          onConfirm: (reason) => context.read<AppointmentProvider>().cancel(appointment.id, reason),
+        ),
+        'Termin je otkazan.',
+      ),
     );
   }
 }

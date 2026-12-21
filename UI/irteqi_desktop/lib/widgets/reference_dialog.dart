@@ -79,6 +79,7 @@ class _ReferenceDialogState extends State<ReferenceDialog> {
       ],
       child: Form(
         key: _formKey,
+        autovalidateMode: AutovalidateMode.onUserInteractionIfError,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

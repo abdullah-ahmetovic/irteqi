@@ -235,6 +235,7 @@ class _EnrollmentDetailsState extends State<_EnrollmentDetails> {
 
   Widget _decision() => Form(
         key: _formKey,
+        autovalidateMode: AutovalidateMode.onUserInteractionIfError,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

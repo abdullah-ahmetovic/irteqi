@@ -5,6 +5,8 @@ import '../models/appointment.dart';
 import '../models/enums.dart';
 import '../models/json_helpers.dart';
 import '../models/reference.dart';
+import '../models/user.dart';
+import '../providers/auth_provider.dart';
 import '../providers/process_providers.dart';
 import '../providers/reference_providers.dart';
 import '../utils/app_theme.dart';
@@ -17,6 +19,7 @@ import '../widgets/form_fields.dart';
 import '../widgets/master_screen.dart';
 
 /// D7 — termini učitelja grupisani po danima i fiksni raspored akademije (samo za čitanje).
+/// Administrator ga otvara sa početne stranice: vidi termine svih učitelja i može ih otkazati.
 class AppointmentsScreen extends StatefulWidget {
   const AppointmentsScreen({super.key});
 
@@ -28,10 +31,11 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> {
   static const _pageSize = 15;
 
   late final _provider = context.read<AppointmentProvider>();
-  Map<int, String> _students = {}, _types = {};
+  late final _isAdmin = context.read<AuthProvider>().isAdmin;
+  Map<int, String> _students = {}, _teachers = {}, _types = {};
   List<ScheduleSlot> _schedule = [];
   AppointmentStatus? _status;
-  int? _typeId, _studentId;
+  int? _typeId, _studentId, _teacherId;
   DateTime? _from = DateTime.now(), _to;
   int _page = 0;
   late Future<SearchResult<Appointment>> _data;
@@ -39,6 +43,12 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> {
   @override
   void initState() {
     super.initState();
+    if (_isAdmin) {
+      // Početna stranica administratora prikazuje broj termina u tekućoj sedmici (ponedjeljak–nedjelja).
+      final now = DateTime.now();
+      _from = DateTime(now.year, now.month, now.day - now.weekday + 1);
+      _to = DateTime(now.year, now.month, now.day - now.weekday + 7);
+    }
     _data = _load();
     _provider.addListener(_refresh);
     _loadLists();
@@ -55,6 +65,7 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> {
           'status': _status?.apiName,
           'appointmentTypeId': _typeId,
           'studentId': _studentId,
+          'teacherId': _teacherId,
           'from': Fmt.apiDateOrNull(_from),
           'to': Fmt.apiDateOrNull(_to),
         },
@@ -80,8 +91,11 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> {
         context.read<ScheduleSlotProvider>().getAll(),
       ).wait;
       if (!mounted) return;
+      final teachers = _isAdmin ? await context.read<TeacherProvider>().getAll() : const <Teacher>[];
+      if (!mounted) return;
       setState(() {
         _students = {for (final s in students) s.id: s.fullName};
+        _teachers = {for (final t in teachers) t.id: t.fullName};
         _types = {for (final t in types) t.id: t.name};
         _schedule = schedule;
       });
@@ -93,12 +107,13 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> {
   @override
   Widget build(BuildContext context) {
     return MasterScreen(
-      section: AppSection.appointments,
+      section: _isAdmin ? AppSection.home : AppSection.appointments,
       title: 'Termini',
       subtitle: 'Zakazana preslušavanja i ispiti',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (_isAdmin) const BackRow(children: [Text('Termini svih učitelja', style: TextStyle(fontWeight: FontWeight.w600))]),
           Wrap(spacing: 10, runSpacing: 10, children: [
             FilterDropdown<AppointmentStatus>(
               label: 'Status',
@@ -109,6 +124,9 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> {
             FilterDropdown<int>(label: 'Tip', value: _typeId, options: _types, onChanged: (v) => _filter(() => _typeId = v)),
             FilterDropdown<int>(
                 label: 'Učenik', width: 240, value: _studentId, options: _students, onChanged: (v) => _filter(() => _studentId = v)),
+            if (_isAdmin)
+              FilterDropdown<int>(
+                  label: 'Učitelj', width: 240, value: _teacherId, options: _teachers, onChanged: (v) => _filter(() => _teacherId = v)),
             DateFilter(label: 'Od', value: _from, onChanged: (v) => _filter(() => _from = v)),
             DateFilter(label: 'Do', value: _to, onChanged: (v) => _filter(() => _to = v)),
           ]),
@@ -193,7 +211,13 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> {
         SizedBox(width: 60, child: Text(Fmt.time(a.startAt), style: const TextStyle(fontWeight: FontWeight.w700))),
         Expanded(
           flex: 5,
-          child: UserCell(userId: a.studentId, name: a.studentName, imagePath: a.studentImagePath, subtitle: '${a.typeName} · ${a.minutes} min', size: 30),
+          child: UserCell(
+            userId: a.studentId,
+            name: a.studentName,
+            imagePath: a.studentImagePath,
+            subtitle: '${a.typeName} · ${a.minutes} min${_isAdmin ? '\nUčitelj: ${a.teacherName}' : ''}',
+            size: 30,
+          ),
         ),
         const SizedBox(width: 12),
         Expanded(

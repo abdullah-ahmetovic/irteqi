@@ -86,6 +86,8 @@ public class AppointmentService : IAppointmentService
             query = query.Where(x => x.AppointmentTypeId == search.AppointmentTypeId);
         if (search.StudentId.HasValue)
             query = query.Where(x => x.StudentId == search.StudentId);
+        if (search.TeacherId.HasValue)
+            query = query.Where(x => x.TeacherId == search.TeacherId);
         // Od–do su datumi u vremenu akademije (oba uključena); u bazi je UTC.
         if (search.From is { } from)
         {

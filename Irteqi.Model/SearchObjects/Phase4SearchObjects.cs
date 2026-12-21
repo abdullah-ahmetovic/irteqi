@@ -24,6 +24,8 @@ public class AppointmentSearchObject : BaseSearchObject
     public AppointmentStatus? Status { get; set; }
     public int? AppointmentTypeId { get; set; }
     public int? StudentId { get; set; }
+    /// <summary>Filter za administratora; učitelj i učenik ionako vide samo svoje termine.</summary>
+    public int? TeacherId { get; set; }
     public DateOnly? From { get; set; }
     public DateOnly? To { get; set; }
     /// <summary>true = nadolazeći, false = prošli, null = svi.</summary>
