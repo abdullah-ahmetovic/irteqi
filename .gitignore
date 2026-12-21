@@ -484,4 +484,6 @@ $RECYCLE.BIN/
 # Konfiguracija sa tajnama (za predaju ide .env-tajne.zip)
 .env
 # Fajlovi koje korisnici uploaduju u razvoju
-storage/
+/Irteqi.API/storage/
+# Pravilo "[Dd]ebug/" iznad ne važi za Android manifest razvojne verzije
+!/UI/irteqi_mobile/android/app/src/debug/

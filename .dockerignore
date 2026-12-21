@@ -1,6 +1,6 @@
 **/bin/
 **/obj/
-**/storage/
+Irteqi.API/storage/
 **/.vs/
 .git/
 .env
