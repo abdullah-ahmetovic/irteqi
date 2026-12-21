@@ -237,7 +237,7 @@ public class SubmissionService : ISubmissionService
             SubmissionId = submission.Id,
             TeacherId = _access.CurrentUserId,
             Grade = request.Grade,
-            Outcome = request.Outcome,
+            Outcome = request.Outcome!.Value,
             Comment = request.Comment,
             ReviewedAt = DateTime.UtcNow,
             Mistakes = request.Mistakes.Select(m => new SubmissionMistake

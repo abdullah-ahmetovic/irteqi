@@ -20,7 +20,7 @@ public class SegmentRequest
 public class EnrollmentInsertRequest
 {
     [Required(ErrorMessage = "Datum rođenja je obavezan.")]
-    public DateOnly DateOfBirth { get; set; }
+    public DateOnly? DateOfBirth { get; set; }
 
     public int? CityId { get; set; }
 
@@ -28,7 +28,8 @@ public class EnrollmentInsertRequest
     public int LevelId { get; set; }
 
     [EnumDataType(typeof(StudyGoal), ErrorMessage = "Odaberite cilj.")]
-    public StudyGoal Goal { get; set; }
+    [Required(ErrorMessage = "Odaberite cilj.")]
+    public StudyGoal? Goal { get; set; }
 
     [StringLength(300, ErrorMessage = "Opis cilja može imati najviše 300 znakova.")]
     public string? GoalNote { get; set; }
@@ -66,10 +67,10 @@ public class PlanInsertRequest
     public string Title { get; set; } = null!;
 
     [Required(ErrorMessage = "Početak plana je obavezan.")]
-    public DateOnly StartDate { get; set; }
+    public DateOnly? StartDate { get; set; }
 
     [Required(ErrorMessage = "Kraj plana je obavezan.")]
-    public DateOnly EndDate { get; set; }
+    public DateOnly? EndDate { get; set; }
 
     [StringLength(500, ErrorMessage = "Napomena može imati najviše 500 znakova.")]
     public string? Note { get; set; }
@@ -82,10 +83,10 @@ public class PlanUpdateRequest
     public string Title { get; set; } = null!;
 
     [Required(ErrorMessage = "Početak plana je obavezan.")]
-    public DateOnly StartDate { get; set; }
+    public DateOnly? StartDate { get; set; }
 
     [Required(ErrorMessage = "Kraj plana je obavezan.")]
-    public DateOnly EndDate { get; set; }
+    public DateOnly? EndDate { get; set; }
 
     [StringLength(500, ErrorMessage = "Napomena može imati najviše 500 znakova.")]
     public string? Note { get; set; }
@@ -97,10 +98,11 @@ public class PlanTaskUpsertRequest : SegmentRequest
     public int PlanId { get; set; }
 
     [EnumDataType(typeof(TaskType), ErrorMessage = "Odaberite tip zadatka.")]
-    public TaskType Type { get; set; }
+    [Required(ErrorMessage = "Odaberite tip zadatka.")]
+    public TaskType? Type { get; set; }
 
     [Required(ErrorMessage = "Rok je obavezan.")]
-    public DateOnly DueDate { get; set; }
+    public DateOnly? DueDate { get; set; }
 
     [StringLength(500, ErrorMessage = "Uputa može imati najviše 500 znakova.")]
     public string? Instructions { get; set; }

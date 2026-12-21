@@ -142,7 +142,7 @@ public class AppointmentService : IAppointmentService
     public async Task<AppointmentResponse> CreateAsync(AppointmentInsertRequest request, CancellationToken ct = default)
     {
         var studentId = _access.CurrentUserId;
-        var startAt = DateTime.SpecifyKind(request.StartAt.ToUniversalTime(), DateTimeKind.Utc);
+        var startAt = DateTime.SpecifyKind(request.StartAt!.Value.ToUniversalTime(), DateTimeKind.Utc);
         var now = DateTime.UtcNow;
         if (startAt < now + MinLeadTime)
             throw new UserException("Termin se zakazuje najmanje 2 sata unaprijed.");

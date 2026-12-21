@@ -88,8 +88,8 @@ public class PlanService : IPlanService
             StudentId = request.StudentId,
             TeacherId = _access.CurrentUserId,
             Title = request.Title,
-            StartDate = request.StartDate,
-            EndDate = request.EndDate,
+            StartDate = request.StartDate!.Value,
+            EndDate = request.EndDate!.Value,
             Note = request.Note,
             CreatedAt = DateTime.UtcNow,
         };
@@ -109,8 +109,8 @@ public class PlanService : IPlanService
             throw new UserException("Kraj plana ne može biti prije početka.");
 
         plan.Title = request.Title;
-        plan.StartDate = request.StartDate;
-        plan.EndDate = request.EndDate;
+        plan.StartDate = request.StartDate!.Value;
+        plan.EndDate = request.EndDate!.Value;
         plan.Note = request.Note;
         await _context.SaveChangesAsync(ct);
         return await GetByIdAsync(id, ct);

@@ -147,9 +147,9 @@ public class EnrollmentService : IEnrollmentService
         var student = await _context.Users.Include(x => x.StudentProfile).FirstAsync(x => x.Id == studentId, ct);
         student.CityId = request.CityId ?? student.CityId;
         student.StudentProfile ??= new StudentProfile { UserId = studentId };
-        student.StudentProfile.DateOfBirth = request.DateOfBirth;
+        student.StudentProfile.DateOfBirth = request.DateOfBirth!.Value;
         student.StudentProfile.LevelId = request.LevelId;
-        student.StudentProfile.Goal = request.Goal;
+        student.StudentProfile.Goal = request.Goal!.Value;
         student.StudentProfile.GoalNote = request.GoalNote;
         student.StudentProfile.DailyMinutes = request.DailyMinutes;
 

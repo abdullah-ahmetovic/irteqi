@@ -199,7 +199,7 @@ public class ScheduleSlotService : BaseCRUDService<ScheduleSlotResponse, Schedul
     {
         if (request.EndTime <= request.StartTime)
             throw new UserException("Kraj bloka mora biti nakon početka.");
-        if ((request.EndTime - request.StartTime).TotalMinutes < request.SlotMinutes)
+        if ((request.EndTime!.Value - request.StartTime!.Value).TotalMinutes < request.SlotMinutes)
             throw new UserException("Blok mora biti dovoljno dug za barem jedan termin.");
         var overlaps = await Context.ScheduleSlots.AnyAsync(x => x.Id != id && x.DayOfWeek == request.DayOfWeek &&
             x.StartTime < request.EndTime && request.StartTime < x.EndTime, ct);

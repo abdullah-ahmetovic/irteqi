@@ -69,7 +69,7 @@ public class NewsService : INewsService
         {
             Title = request.Title,
             Content = request.Content,
-            PublishedAt = DateTime.SpecifyKind(request.PublishedAt.ToUniversalTime(), DateTimeKind.Utc),
+            PublishedAt = DateTime.SpecifyKind(request.PublishedAt!.Value.ToUniversalTime(), DateTimeKind.Utc),
             IsPublished = request.IsPublished,
             ImagePath = path,
             AuthorId = _access.CurrentUserId,
@@ -94,7 +94,7 @@ public class NewsService : INewsService
         }
         news.Title = request.Title;
         news.Content = request.Content;
-        news.PublishedAt = DateTime.SpecifyKind(request.PublishedAt.ToUniversalTime(), DateTimeKind.Utc);
+        news.PublishedAt = DateTime.SpecifyKind(request.PublishedAt!.Value.ToUniversalTime(), DateTimeKind.Utc);
         news.IsPublished = request.IsPublished;
         await _context.SaveChangesAsync(ct);
 

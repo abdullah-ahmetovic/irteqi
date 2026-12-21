@@ -17,7 +17,8 @@ public class LoginRequest
     public string Password { get; set; } = null!;
 
     /// <summary>Desktop dozvoljava učitelje i administratore, mobilna samo učenike.</summary>
-    public ClientApp Client { get; set; }
+    [Required(ErrorMessage = "Navedite aplikaciju (Desktop ili Mobile).")]
+    public ClientApp? Client { get; set; }
 }
 
 /// <summary>Registracija na mobilnoj aplikaciji — uvijek kreira učenika.</summary>

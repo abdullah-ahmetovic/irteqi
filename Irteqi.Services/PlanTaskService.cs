@@ -111,11 +111,11 @@ public class PlanTaskService : IPlanTaskService
         var task = new PlanTask
         {
             PlanId = plan.Id,
-            Type = request.Type,
+            Type = request.Type!.Value,
             SurahId = request.SurahId,
             AyahFrom = request.AyahFrom,
             AyahTo = request.AyahTo,
-            DueDate = request.DueDate,
+            DueDate = request.DueDate!.Value,
             Instructions = request.Instructions,
             MemorizedSegmentId = request.Type == TaskType.Revision ? request.MemorizedSegmentId : null,
             Status = PlanTaskStatus.Pending,
@@ -152,11 +152,11 @@ public class PlanTaskService : IPlanTaskService
             throw new UserException("Uređivati se može samo zadatak koji još nije predan.");
         await ValidateAsync(request, task.Plan.StudentId, excludeTaskId: id, ct);
 
-        task.Type = request.Type;
+        task.Type = request.Type!.Value;
         task.SurahId = request.SurahId;
         task.AyahFrom = request.AyahFrom;
         task.AyahTo = request.AyahTo;
-        task.DueDate = request.DueDate;
+        task.DueDate = request.DueDate!.Value;
         task.Instructions = request.Instructions;
         task.MemorizedSegmentId = request.Type == TaskType.Revision ? request.MemorizedSegmentId : null;
         await _context.SaveChangesAsync(ct);

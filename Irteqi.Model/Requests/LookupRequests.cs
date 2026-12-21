@@ -55,14 +55,15 @@ public class AppointmentTypeUpsertRequest
 
 public class ScheduleSlotUpsertRequest
 {
-    [Range(0, 6, ErrorMessage = "Odaberite dan u sedmici.")]
-    public DayOfWeek DayOfWeek { get; set; }
+    [EnumDataType(typeof(DayOfWeek), ErrorMessage = "Odaberite dan u sedmici.")]
+    [Required(ErrorMessage = "Odaberite dan u sedmici.")]
+    public DayOfWeek? DayOfWeek { get; set; }
 
     [Required(ErrorMessage = "Početak je obavezan.")]
-    public TimeOnly StartTime { get; set; }
+    public TimeOnly? StartTime { get; set; }
 
     [Required(ErrorMessage = "Kraj je obavezan.")]
-    public TimeOnly EndTime { get; set; }
+    public TimeOnly? EndTime { get; set; }
 
     [AllowedValues(15, 20, 30, ErrorMessage = "Trajanje termina može biti 15, 20 ili 30 minuta.")]
     public int SlotMinutes { get; set; }

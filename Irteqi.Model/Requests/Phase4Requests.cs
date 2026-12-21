@@ -42,7 +42,8 @@ public class ReviewInsertRequest
     public byte Grade { get; set; }
 
     [EnumDataType(typeof(ReviewOutcome), ErrorMessage = "Odaberite ishod pregleda.")]
-    public ReviewOutcome Outcome { get; set; }
+    [Required(ErrorMessage = "Odaberite ishod pregleda.")]
+    public ReviewOutcome? Outcome { get; set; }
 
     [StringLength(1000, ErrorMessage = "Komentar može imati najviše 1000 znakova.")]
     public string? Comment { get; set; }
@@ -57,7 +58,7 @@ public class AppointmentInsertRequest
     public int AppointmentTypeId { get; set; }
 
     [Required(ErrorMessage = "Odaberite termin.")]
-    public DateTime StartAt { get; set; }
+    public DateTime? StartAt { get; set; }
 
     [StringLength(300, ErrorMessage = "Napomena može imati najviše 300 znakova.")]
     public string? StudentNote { get; set; }
@@ -81,7 +82,7 @@ public class NewsUpsertRequest
     public string Content { get; set; } = null!;
 
     [Required(ErrorMessage = "Datum objave je obavezan.")]
-    public DateTime PublishedAt { get; set; }
+    public DateTime? PublishedAt { get; set; }
 
     public bool IsPublished { get; set; }
 }
