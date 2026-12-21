@@ -3,7 +3,6 @@ import 'json_helpers.dart';
 /// Prijedlog sistema za ponavljanje, sa objašnjenjem zašto.
 class Recommendation {
   Recommendation({
-    required this.memorizedSegmentId,
     required this.surahId,
     required this.surahName,
     required this.ayahFrom,
@@ -11,12 +10,11 @@ class Recommendation {
     required this.explanations,
   });
 
-  final int memorizedSegmentId, surahId, ayahFrom, ayahTo;
+  final int surahId, ayahFrom, ayahTo;
   final String surahName;
   final List<String> explanations;
 
   factory Recommendation.fromJson(Map<String, dynamic> json) => Recommendation(
-        memorizedSegmentId: json['memorizedSegmentId'],
         surahId: json['surahId'],
         surahName: json['surahName'],
         ayahFrom: json['ayahFrom'],

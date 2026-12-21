@@ -17,8 +17,6 @@ DateTime? parseUtcOrNull(Object? value) => value == null ? null : parseUtc(value
 /// DateOnly sa API-ja (npr. „2026-10-17“) — datum bez vremenske zone.
 DateTime parseDate(String value) => DateTime.parse(value);
 
-DateTime? parseDateOrNull(Object? value) => value == null ? null : parseDate(value as String);
-
 /// Vrijednost enuma po nazivu koji šalje API (npr. „NewMaterial“ → TaskType.newMaterial).
 T enumByName<T extends Enum>(List<T> values, Object? name) =>
     values.firstWhere((v) => v.name.toLowerCase() == (name as String).toLowerCase());

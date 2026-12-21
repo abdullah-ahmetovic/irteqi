@@ -100,7 +100,8 @@ class _RecordingScreenState extends State<RecordingScreen> with FormSubmit {
   /// Stanje dolazi od samog snimača, pa je tačno i kad ga prekine telefon (npr. poziv).
   void _onState(RecordState state) {
     state == RecordState.record ? _stopwatch.start() : _stopwatch.stop();
-    if (!mounted) return;
+    // Odbačeno snimanje (Snimi ponovo) nema fajl koji bi se mogao preslušati.
+    if (!mounted || (state == RecordState.stop && _stage == _Stage.empty)) return;
     setState(() {
       _stage = switch (state) {
         RecordState.record => _Stage.recording,
@@ -133,7 +134,10 @@ class _RecordingScreenState extends State<RecordingScreen> with FormSubmit {
       message: 'Trenutni snimak će se obrisati. Da li želite snimiti ponovo?',
       confirmLabel: 'Snimi ponovo',
       danger: true,
-      onConfirm: () async => _recorder.cancel(),
+      onConfirm: () async {
+        _stage = _Stage.empty;
+        await _recorder.cancel();
+      },
     );
     if (restart && mounted) await _start();
   }

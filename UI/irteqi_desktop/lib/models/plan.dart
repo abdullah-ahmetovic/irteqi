@@ -10,7 +10,6 @@ class Plan {
     required this.startDate,
     required this.endDate,
     this.note,
-    required this.isArchived,
     required this.taskCount,
     required this.completedTaskCount,
   });
@@ -19,7 +18,6 @@ class Plan {
   final String studentName, title;
   final DateTime startDate, endDate;
   final String? note;
-  final bool isArchived;
 
   factory Plan.fromJson(Map<String, dynamic> json) => Plan(
         id: json['id'],
@@ -29,7 +27,6 @@ class Plan {
         startDate: parseDate(json['startDate']),
         endDate: parseDate(json['endDate']),
         note: json['note'],
-        isArchived: json['isArchived'],
         taskCount: json['taskCount'],
         completedTaskCount: json['completedTaskCount'],
       );
@@ -38,7 +35,6 @@ class Plan {
 class PlanTask {
   PlanTask({
     required this.id,
-    required this.planId,
     required this.studentId,
     required this.type,
     required this.surahId,
@@ -54,7 +50,7 @@ class PlanTask {
     required this.submissionCount,
   });
 
-  final int id, planId, studentId, surahId, ayahFrom, ayahTo, submissionCount;
+  final int id, studentId, surahId, ayahFrom, ayahTo, submissionCount;
   final int? memorizedSegmentId;
   final TaskType type;
   final PlanTaskStatus status;
@@ -65,7 +61,6 @@ class PlanTask {
 
   factory PlanTask.fromJson(Map<String, dynamic> json) => PlanTask(
         id: json['id'],
-        planId: json['planId'],
         studentId: json['studentId'],
         type: enumByName(TaskType.values, json['type']),
         surahId: json['surahId'],

@@ -62,15 +62,12 @@ class MemorizedSegment {
     required this.surahName,
     required this.ayahFrom,
     required this.ayahTo,
-    required this.memorizedAt,
-    required this.intervalDays,
     this.lastRevisedAt,
     this.nextDueDate,
   });
 
-  final int id, surahId, ayahFrom, ayahTo, intervalDays;
+  final int id, surahId, ayahFrom, ayahTo;
   final String surahName;
-  final DateTime memorizedAt;
   final DateTime? lastRevisedAt, nextDueDate;
 
   factory MemorizedSegment.fromJson(Map<String, dynamic> json) => MemorizedSegment(
@@ -79,8 +76,6 @@ class MemorizedSegment {
         surahName: json['surahName'],
         ayahFrom: json['ayahFrom'],
         ayahTo: json['ayahTo'],
-        memorizedAt: parseUtc(json['memorizedAt']),
-        intervalDays: json['intervalDays'],
         lastRevisedAt: parseUtcOrNull(json['lastRevisedAt']),
         nextDueDate: parseDateOrNull(json['nextDueDate']),
       );

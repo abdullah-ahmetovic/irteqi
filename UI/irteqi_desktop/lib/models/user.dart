@@ -14,7 +14,6 @@ class User {
     required this.isActive,
     required this.isBlocked,
     required this.createdAt,
-    this.lastLoginAt,
     required this.roles,
     this.teacherProfile,
   });
@@ -25,7 +24,6 @@ class User {
   final int? cityId;
   final bool isActive, isBlocked;
   final DateTime createdAt;
-  final DateTime? lastLoginAt;
   final List<String> roles;
   final TeacherProfile? teacherProfile;
 
@@ -44,7 +42,6 @@ class User {
         isActive: json['isActive'],
         isBlocked: json['isBlocked'],
         createdAt: parseUtc(json['createdAt']),
-        lastLoginAt: parseUtcOrNull(json['lastLoginAt']),
         roles: List<String>.from(json['roles']),
         teacherProfile: json['teacherProfile'] == null ? null : TeacherProfile.fromJson(json['teacherProfile']),
       );

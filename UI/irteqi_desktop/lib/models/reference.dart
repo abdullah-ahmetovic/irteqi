@@ -86,11 +86,10 @@ class Surah {
     required this.nameBosnian,
     required this.meaning,
     required this.ayahCount,
-    required this.revelationType,
   });
 
   final int id, ayahCount;
-  final String nameArabic, nameBosnian, meaning, revelationType;
+  final String nameArabic, nameBosnian, meaning;
 
   factory Surah.fromJson(Map<String, dynamic> json) => Surah(
         id: json['id'],
@@ -98,7 +97,6 @@ class Surah {
         nameBosnian: json['nameBosnian'],
         meaning: json['meaning'],
         ayahCount: json['ayahCount'],
-        revelationType: json['revelationType'],
       );
 }
 
@@ -108,12 +106,10 @@ class Ayah {
     required this.surahId,
     required this.number,
     required this.text,
-    required this.juz,
-    required this.page,
     required this.words,
   });
 
-  final int id, surahId, number, juz, page;
+  final int id, surahId, number;
   final String text;
 
   /// Ajet podijeljen na riječi — indeks riječi u listi je isti na API-ju i ovdje.
@@ -132,8 +128,6 @@ class Ayah {
         surahId: json['surahId'],
         number: json['numberInSurah'],
         text: json['arabicText'],
-        juz: json['juzNumber'],
-        page: json['pageNumber'],
         words: List<String>.from(json['words']),
       );
 }

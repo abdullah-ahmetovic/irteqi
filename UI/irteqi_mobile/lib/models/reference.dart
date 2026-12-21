@@ -48,21 +48,17 @@ class Surah {
     required this.id,
     required this.nameArabic,
     required this.nameBosnian,
-    required this.meaning,
     required this.ayahCount,
-    required this.revelationType,
   });
 
   final int id, ayahCount;
-  final String nameArabic, nameBosnian, meaning, revelationType;
+  final String nameArabic, nameBosnian;
 
   factory Surah.fromJson(Map<String, dynamic> json) => Surah(
         id: json['id'],
         nameArabic: json['nameArabic'],
         nameBosnian: json['nameBosnian'],
-        meaning: json['meaning'],
         ayahCount: json['ayahCount'],
-        revelationType: json['revelationType'],
       );
 }
 
@@ -73,11 +69,10 @@ class Ayah {
     required this.number,
     required this.text,
     required this.juz,
-    required this.page,
     required this.words,
   });
 
-  final int id, surahId, number, juz, page;
+  final int id, surahId, number, juz;
   final String text;
 
   /// Ajet podijeljen na riječi — indeks riječi u listi je isti na API-ju i ovdje.
@@ -87,17 +82,12 @@ class Ayah {
   /// ona prvi ajet) i Et-Tevbe (gdje je nema). Prikazuje se u zasebnom redu, kao u Mushafu.
   int get basmalaLength => number == 1 && surahId != 1 && surahId != 9 ? 4 : 0;
 
-  /// „ajet 2, riječ 7“ odnosno „Bismilla, riječ 2“.
-  String wordLabel(int index) =>
-      index < basmalaLength ? 'Bismilla, riječ ${index + 1}' : 'ajet $number, riječ ${index - basmalaLength + 1}';
-
   factory Ayah.fromJson(Map<String, dynamic> json) => Ayah(
         id: json['id'],
         surahId: json['surahId'],
         number: json['numberInSurah'],
         text: json['arabicText'],
         juz: json['juzNumber'],
-        page: json['pageNumber'],
         words: List<String>.from(json['words']),
       );
 }

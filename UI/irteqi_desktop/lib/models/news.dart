@@ -9,11 +9,10 @@ class News {
     required this.content,
     required this.publishedAt,
     required this.isPublished,
-    required this.authorName,
   });
 
   final int id;
-  final String title, content, authorName;
+  final String title, content;
   final DateTime publishedAt;
   final bool isPublished;
 
@@ -23,7 +22,6 @@ class News {
         content: json['content'],
         publishedAt: parseUtc(json['publishedAt']),
         isPublished: json['isPublished'],
-        authorName: json['authorName'],
       );
 }
 

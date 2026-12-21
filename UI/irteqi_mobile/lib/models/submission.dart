@@ -13,7 +13,6 @@ class Submission {
     required this.durationSeconds,
     this.studentNote,
     required this.submittedAt,
-    required this.isLate,
     required this.taskStatus,
     required this.surahId,
     required this.surahName,
@@ -26,7 +25,6 @@ class Submission {
   final String surahName;
   final String? studentNote;
   final DateTime submittedAt;
-  final bool isLate;
   final PlanTaskStatus taskStatus;
   final Review? review;
 
@@ -37,7 +35,6 @@ class Submission {
         durationSeconds: json['durationSeconds'],
         studentNote: json['studentNote'],
         submittedAt: parseUtc(json['submittedAt']),
-        isLate: json['isLate'],
         taskStatus: enumByName(PlanTaskStatus.values, json['taskStatus']),
         surahId: json['surahId'],
         surahName: json['surahName'],

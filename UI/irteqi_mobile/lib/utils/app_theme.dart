@@ -17,8 +17,6 @@ class AppColors {
   static const faint = Color(0xFF6F7E78);
   static const danger = Color(0xFFB91C1C);
   static const danger50 = Color(0xFFFEE2E2);
-  static const warning = Color(0xFF9A3412);
-  static const rowLine = Color(0xFFECF0EE);
 }
 
 class AppTheme {
