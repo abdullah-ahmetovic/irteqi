@@ -86,10 +86,17 @@ public class AppointmentService : IAppointmentService
             query = query.Where(x => x.AppointmentTypeId == search.AppointmentTypeId);
         if (search.StudentId.HasValue)
             query = query.Where(x => x.StudentId == search.StudentId);
-        if (search.From.HasValue)
-            query = query.Where(x => x.StartAt >= search.From);
-        if (search.To.HasValue)
-            query = query.Where(x => x.StartAt < search.To.Value.Date.AddDays(1));
+        // Od–do su datumi u vremenu akademije (oba uključena); u bazi je UTC.
+        if (search.From is { } from)
+        {
+            var start = _clock.StartOfDayUtc(from);
+            query = query.Where(x => x.StartAt >= start);
+        }
+        if (search.To is { } to)
+        {
+            var end = _clock.StartOfDayUtc(to.AddDays(1));
+            query = query.Where(x => x.StartAt < end);
+        }
 
         var ordered = search.Upcoming switch
         {
@@ -333,22 +340,4 @@ public class AppointmentService : IAppointmentService
         var userId = _access.CurrentUserId;
         return _access.IsStudent ? query.Where(x => x.StudentId == userId) : query.Where(x => x.TeacherId == userId);
     }
-}
-
-/// <summary>Vremenska zona akademije (ACADEMY_TIMEZONE, npr. Europe/Sarajevo): raspored je u lokalnom vremenu, baza u UTC.</summary>
-public class AcademyClock
-{
-    private readonly TimeZoneInfo _zone;
-
-    public AcademyClock(string timeZoneId)
-    {
-        _zone = TimeZoneInfo.FindSystemTimeZoneById(timeZoneId);
-    }
-
-    public DateTime ToUtc(DateOnly date, TimeOnly time) =>
-        TimeZoneInfo.ConvertTimeToUtc(date.ToDateTime(time, DateTimeKind.Unspecified), _zone);
-
-    public DateTime ToLocal(DateTime utc) => TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), _zone);
-
-    public string Format(DateTime utc) => ToLocal(utc).ToString("dd.MM.yyyy. 'u' HH:mm");
 }

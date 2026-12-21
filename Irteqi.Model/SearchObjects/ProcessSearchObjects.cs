@@ -7,8 +7,8 @@ public class EnrollmentSearchObject : BaseSearchObject
     /// <summary>Ime ili prezime učenika.</summary>
     public string? Text { get; set; }
     public EnrollmentStatus? Status { get; set; }
-    public DateTime? From { get; set; }
-    public DateTime? To { get; set; }
+    public DateOnly? From { get; set; }
+    public DateOnly? To { get; set; }
 }
 
 public class TeacherSearchObject : BaseSearchObject

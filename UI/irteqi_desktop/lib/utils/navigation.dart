@@ -1,0 +1,85 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+
+import '../models/enums.dart';
+import '../models/news.dart';
+import '../providers/auth_provider.dart';
+import '../providers/process_providers.dart';
+import '../screens/appointments_screen.dart';
+import '../screens/enrollments_screen.dart';
+import '../screens/home_screen.dart';
+import '../screens/news_screen.dart';
+import '../screens/notifications_screen.dart';
+import '../screens/reference_data_screen.dart';
+import '../screens/reports_screen.dart';
+import '../screens/student_profile_screen.dart';
+import '../screens/students_screen.dart';
+import '../screens/submission_review_screen.dart';
+import '../screens/submissions_screen.dart';
+import '../screens/users_screen.dart';
+import '../widgets/dialogs.dart';
+
+/// Stavke menija i ekrani na koje vode.
+enum AppSection {
+  home('Početna', Icons.home_outlined, HomeScreen()),
+  students('Moji učenici', Icons.people_outline, StudentsScreen()),
+  submissions('Predaje na čekanju', Icons.inbox_outlined, SubmissionsScreen()),
+  appointments('Termini', Icons.calendar_today_outlined, AppointmentsScreen()),
+  enrollments('Zahtjevi za upis', Icons.how_to_reg_outlined, EnrollmentsScreen()),
+  users('Korisnici', Icons.people_outline, UsersScreen()),
+  news('Obavijesti', Icons.image_outlined, NewsScreen()),
+  reference('Referentni podaci', Icons.storage_outlined, ReferenceDataScreen()),
+  reports('Izvještaji', Icons.description_outlined, ReportsScreen()),
+  notifications('Notifikacije', Icons.notifications_none, NotificationsScreen());
+
+  const AppSection(this.label, this.icon, this.screen);
+  final String label;
+  final IconData icon;
+  final Widget screen;
+
+  static const teacher = [home, students, submissions, appointments, reports];
+  static const admin = [home, enrollments, users, news, reference, reports];
+}
+
+/// Prelaz na drugi ekran bez animacije (kao u desktop programima).
+Route<T> appRoute<T>(Widget screen) => PageRouteBuilder<T>(
+      pageBuilder: (_, _, _) => screen,
+      transitionDuration: Duration.zero,
+      reverseTransitionDuration: Duration.zero,
+    );
+
+/// Otvara stavku menija; prethodni ekrani se zatvaraju.
+void openSection(BuildContext context, AppSection section) =>
+    Navigator.of(context).pushAndRemoveUntil(appRoute(section.screen), (_) => false);
+
+/// Otvara detalje preko trenutnog ekrana („Nazad“ vraća na njega).
+Future<T?> openDetails<T>(BuildContext context, Widget screen) => Navigator.of(context).push(appRoute<T>(screen));
+
+/// Klik na notifikaciju: označi pročitanu i otvori povezani zapis.
+Future<void> openNotificationLink(BuildContext context, AppNotification notification) async {
+  final auth = context.read<AuthProvider>();
+  final submissions = context.read<SubmissionProvider>();
+  final enrollments = context.read<EnrollmentProvider>();
+  final id = notification.linkId;
+  if (id == null) return;
+  try {
+    switch (notification.linkType) {
+      case LinkEntityType.enrollment when auth.isAdmin:
+        openSection(context, AppSection.enrollments);
+      case LinkEntityType.enrollment:
+        final enrollment = await enrollments.getById(id);
+        if (context.mounted) await openDetails(context, StudentProfileScreen(studentId: enrollment.studentId));
+      case LinkEntityType.task:
+        final latest = await submissions.get(filter: {'planTaskId': id}, pageSize: 1);
+        if (context.mounted && latest.items.isNotEmpty) {
+          await openDetails(context, SubmissionReviewScreen(submissionId: latest.items.first.id));
+        }
+      case LinkEntityType.appointment:
+        openSection(context, AppSection.appointments);
+      case null:
+        break;
+    }
+  } catch (e) {
+    if (context.mounted) showError(context, e);
+  }
+}

@@ -130,7 +130,7 @@ public class TestDataSeeder
             _db.EnrollmentRequests.Add(new EnrollmentRequest
             {
                 StudentId = student.Id, Status = EnrollmentStatus.Pending, CreatedAt = _now.AddDays(-(k + 1)),
-                Note = k == 0 ? "Imam 9 godina i znam nekoliko kratkih sura." : null,
+                Note = k == 0 ? "Znam nekoliko kratkih sura i želim nastaviti redovno." : null,
                 PriorSegments = k == 1 ? [] : [new EnrollmentPriorSegment { SurahId = 114, AyahFrom = 1, AyahTo = 6 }, new EnrollmentPriorSegment { SurahId = 112, AyahFrom = 1, AyahTo = 4 }],
             });
         }
@@ -174,7 +174,7 @@ public class TestDataSeeder
         // Novo gradivo: sure koje učenik još nije prijavio kao naučene (od kraja Kur'ana prema početku).
         var known = segments.Select(s => s.SurahId).ToHashSet();
         var nextSurahs = Enumerable.Range(78, 37).Reverse().Where(s => !known.Contains(s)).Take(5).ToList();
-        var today = DateOnly.FromDateTime(_now);
+        var today = Today;
 
         // 1–2) odobreno novo gradivo, jednom iz prvog, jednom iz drugog pokušaja
         await CompletedTaskAsync(plan, teacher, TaskType.NewMaterial, nextSurahs[0], 1, Math.Min(_surahs[nextSurahs[0]].AyahCount, 8), null, today.AddDays(-20), [3 + index % 3], ct);
@@ -189,9 +189,9 @@ public class TestDataSeeder
         await SubmittedTaskAsync(plan, nextSurahs[3], today.AddDays(2), ct);
         // 6) na čekanju (kod nekih učenika rok je već prošao)
         var dueOpen = index % 3 == 0 ? today.AddDays(-2) : today.AddDays(5);
-        _db.PlanTasks.Add(NewTask(plan, TaskType.NewMaterial, nextSurahs[4], 1, Math.Min(_surahs[nextSurahs[4]].AyahCount, 5), dueOpen, PlanTaskStatus.Pending, -1));
+        _db.PlanTasks.Add(NewTask(plan, TaskType.NewMaterial, nextSurahs[4], 1, Math.Min(_surahs[nextSurahs[4]].AyahCount, 5), dueOpen, PlanTaskStatus.Pending, 1));
         // 7) otkazano
-        var cancelled = NewTask(plan, TaskType.Revision, segments[^1].SurahId, segments[^1].AyahFrom, segments[^1].AyahTo, today.AddDays(-8), PlanTaskStatus.Cancelled, -15);
+        var cancelled = NewTask(plan, TaskType.Revision, segments[^1].SurahId, segments[^1].AyahFrom, segments[^1].AyahTo, today.AddDays(-8), PlanTaskStatus.Cancelled, 15);
         cancelled.CancelReason = "Zamijenjeno ponavljanjem na terminu preslušavanja.";
         _db.PlanTasks.Add(cancelled);
         await _db.SaveChangesAsync(ct);
@@ -202,21 +202,24 @@ public class TestDataSeeder
     private async Task CompletedTaskAsync(Plan plan, User teacher, TaskType type, int surahId, int from, int to, MemorizedSegment? segment,
         DateOnly due, int[] grades, CancellationToken ct)
     {
-        var task = NewTask(plan, type, surahId, from, to, due, PlanTaskStatus.Completed, -(25 - _random.Next(0, 5)));
+        // Zadatak je zadan pet dana prije roka; učenik ga predaje jedan do tri dana kasnije.
+        var createdDaysAgo = Today.DayNumber - due.DayNumber + 5;
+        var task = NewTask(plan, type, surahId, from, to, due, PlanTaskStatus.Completed, createdDaysAgo);
         task.MemorizedSegmentId = segment?.Id;
         _db.PlanTasks.Add(task);
         await _db.SaveChangesAsync(ct);
 
-        var submittedAt = task.CreatedAt.AddDays(2);
+        var daysAgo = createdDaysAgo - _random.Next(1, 4);
         for (var attempt = 1; attempt <= grades.Length; attempt++)
         {
             var last = attempt == grades.Length;
+            var submittedAt = At(daysAgo, _random.Next(16, 21));
             var submission = await SubmissionAsync(task, attempt, submittedAt, ct);
-            var reviewedAt = submittedAt.AddHours(20);
+            var reviewedAt = At(daysAgo - 1, _random.Next(9, 14));
             await ReviewAsync(submission, task, teacher, grades[attempt - 1], last ? ReviewOutcome.Approved : ReviewOutcome.Returned, reviewedAt, ct);
             Log(AuditEntityType.Task, task.Id, attempt == 1 ? PlanTaskStatus.Pending : PlanTaskStatus.Returned, PlanTaskStatus.Submitted, plan.StudentId, submittedAt, $"Predaja, pokušaj {attempt}");
             Log(AuditEntityType.Task, task.Id, PlanTaskStatus.Submitted, last ? PlanTaskStatus.Completed : PlanTaskStatus.Returned, teacher.Id, reviewedAt, $"Ocjena {grades[attempt - 1]}/5");
-            submittedAt = reviewedAt.AddDays(2);
+            daysAgo -= 2;
             task.CompletedAt = reviewedAt;
         }
 
@@ -238,30 +241,41 @@ public class TestDataSeeder
 
     private async Task ReturnedTaskAsync(Plan plan, User teacher, int surahId, DateOnly due, CancellationToken ct)
     {
-        var task = NewTask(plan, TaskType.NewMaterial, surahId, 1, Math.Min(_surahs[surahId].AyahCount, 7), due, PlanTaskStatus.Returned, -10);
+        var task = NewTask(plan, TaskType.NewMaterial, surahId, 1, Math.Min(_surahs[surahId].AyahCount, 7), due, PlanTaskStatus.Returned, 10);
         _db.PlanTasks.Add(task);
         await _db.SaveChangesAsync(ct);
-        var submittedAt = _now.AddDays(-4);
+        var daysAgo = _random.Next(3, 6);
+        var submittedAt = At(daysAgo, _random.Next(16, 21));
+        var reviewedAt = At(daysAgo - 1, _random.Next(9, 14));
         var submission = await SubmissionAsync(task, 1, submittedAt, ct);
-        await ReviewAsync(submission, task, teacher, 2, ReviewOutcome.Returned, submittedAt.AddHours(18), ct);
+        await ReviewAsync(submission, task, teacher, 2, ReviewOutcome.Returned, reviewedAt, ct);
         Log(AuditEntityType.Task, task.Id, PlanTaskStatus.Pending, PlanTaskStatus.Submitted, plan.StudentId, submittedAt, "Predaja, pokušaj 1");
-        Log(AuditEntityType.Task, task.Id, PlanTaskStatus.Submitted, PlanTaskStatus.Returned, teacher.Id, submittedAt.AddHours(18), "Ocjena 2/5");
+        Log(AuditEntityType.Task, task.Id, PlanTaskStatus.Submitted, PlanTaskStatus.Returned, teacher.Id, reviewedAt, "Ocjena 2/5");
     }
 
     private async Task SubmittedTaskAsync(Plan plan, int surahId, DateOnly due, CancellationToken ct)
     {
-        var task = NewTask(plan, TaskType.NewMaterial, surahId, 1, Math.Min(_surahs[surahId].AyahCount, 6), due, PlanTaskStatus.Submitted, -5);
+        var task = NewTask(plan, TaskType.NewMaterial, surahId, 1, Math.Min(_surahs[surahId].AyahCount, 6), due, PlanTaskStatus.Submitted, 5);
         _db.PlanTasks.Add(task);
         await _db.SaveChangesAsync(ct);
-        var submittedAt = _now.AddHours(-(3 + _random.Next(0, 40)));
+        var submittedAt = At(_random.Next(0, 3), _random.Next(16, 21));
         await SubmissionAsync(task, 1, submittedAt, ct);
         Log(AuditEntityType.Task, task.Id, PlanTaskStatus.Pending, PlanTaskStatus.Submitted, plan.StudentId, submittedAt, "Predaja, pokušaj 1");
+    }
+
+    private DateOnly Today => DateOnly.FromDateTime(_clock.ToLocal(_now));
+
+    /// <summary>Trenutak prije zadanog broja dana, u zadani sat po vremenu akademije (nikad u budućnosti).</summary>
+    private DateTime At(int daysAgo, int hour)
+    {
+        var time = _clock.ToUtc(Today.AddDays(-daysAgo), new TimeOnly(hour, _random.Next(0, 60)));
+        return time < _now ? time : _now.AddMinutes(-_random.Next(30, 90));
     }
 
     private PlanTask NewTask(Plan plan, TaskType type, int surahId, int from, int to, DateOnly due, PlanTaskStatus status, int createdDaysAgo) => new()
     {
         PlanId = plan.Id, Type = type, SurahId = surahId, AyahFrom = from, AyahTo = to, DueDate = due, Status = status,
-        CreatedAt = _now.AddDays(-Math.Abs(createdDaysAgo)),
+        CreatedAt = At(createdDaysAgo, 9),
         Instructions = type == TaskType.Revision ? "Ponovi naglas tri puta prije snimanja." : "Pazi na medd i gunne.",
     };
 
@@ -273,7 +287,7 @@ public class TestDataSeeder
             PlanTaskId = task.Id, AttemptNo = attempt, AudioPath = _audio[audioIndex], MimeType = "audio/mp4",
             SizeBytes = new FileInfo(Path.Combine(_assets, "audio", $"snimak-{audioIndex + 1}.m4a")).Length,
             DurationSeconds = 12 + audioIndex * 6, SubmittedAt = submittedAt,
-            IsLate = DateOnly.FromDateTime(submittedAt) > task.DueDate,
+            IsLate = DateOnly.FromDateTime(_clock.ToLocal(submittedAt)) > task.DueDate,
             StudentNote = attempt > 1 ? "Ponovio sam dijelove na koje ste ukazali." : null,
         };
         _db.Submissions.Add(submission);
@@ -314,16 +328,16 @@ public class TestDataSeeder
     private async Task SeedAppointmentsAsync(List<(User Student, User Teacher)> enrolled, CancellationToken ct)
     {
         var slots = await _db.ScheduleSlots.AsNoTracking().ToListAsync(ct);
-        var todayLocal = DateOnly.FromDateTime(_clock.ToLocal(_now));
         var used = new HashSet<(int TeacherId, DateTime Start)>();
 
         // Za svaki dan od −28 do +14 dana koji ima blok u rasporedu, nekoliko termina.
         var counter = 0;
-        for (var day = todayLocal.AddDays(-28); day <= todayLocal.AddDays(14); day = day.AddDays(1))
+        for (var day = Today.AddDays(-28); day <= Today.AddDays(14); day = day.AddDays(1))
         {
             foreach (var block in slots.Where(s => s.DayOfWeek == day.DayOfWeek))
             {
-                for (var n = 0; n < 2; n++)
+                // Za današnji dan više termina, da početni ekran učitelja ima šta prikazati.
+                for (var n = 0; n < (day == Today ? 8 : 2); n++)
                 {
                     var (student, teacher) = enrolled[(counter * 5 + n) % enrolled.Count];
                     var startLocal = block.StartTime.AddMinutes(block.SlotMinutes * ((counter + n * 2) % 4));
@@ -338,10 +352,12 @@ public class TestDataSeeder
                     if (future && _db.Appointments.Local.Count(a => a.StudentId == student.Id && a.StartAt > _now &&
                             (a.Status == AppointmentStatus.Pending || a.Status == AppointmentStatus.Confirmed)) >= 2)
                         continue;
+                    // Zakazano 5 dana ranije, ali nikad u budućnosti (termini za sljedeće sedmice).
+                    var created = new[] { start.AddDays(-5), _now.AddDays(-1) }.Min();
                     _db.Appointments.Add(new Appointment
                     {
                         StudentId = student.Id, TeacherId = teacher.Id, AppointmentTypeId = counter % 6 == 0 ? 2 : 1, ScheduleSlotId = block.Id,
-                        StartAt = start, EndAt = start.AddMinutes(block.SlotMinutes), Status = status, CreatedAt = start.AddDays(-5),
+                        StartAt = start, EndAt = start.AddMinutes(block.SlotMinutes), Status = status, CreatedAt = created,
                         StudentNote = "Preslušavanje naučenog gradiva.",
                         TeacherNote = status == AppointmentStatus.Completed ? "Preslušano, uredno." : null,
                         CancelReason = status switch

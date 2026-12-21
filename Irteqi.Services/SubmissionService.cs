@@ -37,9 +37,11 @@ public class SubmissionService : ISubmissionService
     private readonly IMessagePublisher _publisher;
     private readonly IFileStorage _storage;
     private readonly IMemorizedSegmentService _segments;
+    private readonly AcademyClock _clock;
 
     public SubmissionService(IrteqiDbContext context, IAccessService access, IStatusChangeService statusChange,
-        INotificationService notifications, IMessagePublisher publisher, IFileStorage storage, IMemorizedSegmentService segments)
+        INotificationService notifications, IMessagePublisher publisher, IFileStorage storage, IMemorizedSegmentService segments,
+        AcademyClock clock)
     {
         _context = context;
         _access = access;
@@ -48,6 +50,7 @@ public class SubmissionService : ISubmissionService
         _publisher = publisher;
         _storage = storage;
         _segments = segments;
+        _clock = clock;
     }
 
     private static readonly Expression<Func<Submission, SubmissionResponse>> ToResponse = x => new SubmissionResponse
@@ -103,10 +106,17 @@ public class SubmissionService : ISubmissionService
             query = query.Where(x => x.PlanTask.Plan.StudentId == search.StudentId);
         if (search.TaskType.HasValue)
             query = query.Where(x => x.PlanTask.Type == search.TaskType);
-        if (search.From.HasValue)
-            query = query.Where(x => x.SubmittedAt >= search.From);
-        if (search.To.HasValue)
-            query = query.Where(x => x.SubmittedAt < search.To.Value.Date.AddDays(1));
+        // Od–do su datumi u vremenu akademije (oba uključena); u bazi je UTC.
+        if (search.From is { } from)
+        {
+            var start = _clock.StartOfDayUtc(from);
+            query = query.Where(x => x.SubmittedAt >= start);
+        }
+        if (search.To is { } to)
+        {
+            var end = _clock.StartOfDayUtc(to.AddDays(1));
+            query = query.Where(x => x.SubmittedAt < end);
+        }
 
         if (search.OnlyPending == true)
         {

@@ -40,15 +40,17 @@ public class EnrollmentService : IEnrollmentService
     private readonly IStatusChangeService _statusChange;
     private readonly INotificationService _notifications;
     private readonly IMessagePublisher _publisher;
+    private readonly AcademyClock _clock;
 
     public EnrollmentService(IrteqiDbContext context, IAccessService access, IStatusChangeService statusChange,
-        INotificationService notifications, IMessagePublisher publisher)
+        INotificationService notifications, IMessagePublisher publisher, AcademyClock clock)
     {
         _context = context;
         _access = access;
         _statusChange = statusChange;
         _notifications = notifications;
         _publisher = publisher;
+        _clock = clock;
     }
 
     private static readonly Expression<Func<EnrollmentRequest, EnrollmentResponse>> ToResponse = x => new EnrollmentResponse
@@ -91,10 +93,17 @@ public class EnrollmentService : IEnrollmentService
             query = query.Where(x => (x.Student.FirstName + " " + x.Student.LastName).Contains(search.Text));
         if (search.Status.HasValue)
             query = query.Where(x => x.Status == search.Status);
-        if (search.From.HasValue)
-            query = query.Where(x => x.CreatedAt >= search.From);
-        if (search.To.HasValue)
-            query = query.Where(x => x.CreatedAt < search.To.Value.Date.AddDays(1));
+        // Od–do su datumi u vremenu akademije (oba uključena); u bazi je UTC.
+        if (search.From is { } from)
+        {
+            var start = _clock.StartOfDayUtc(from);
+            query = query.Where(x => x.CreatedAt >= start);
+        }
+        if (search.To is { } to)
+        {
+            var end = _clock.StartOfDayUtc(to.AddDays(1));
+            query = query.Where(x => x.CreatedAt < end);
+        }
 
         // Zahtjevi na čekanju prvi, zatim najnoviji.
         query = query.OrderBy(x => x.Status == EnrollmentStatus.Pending ? 0 : 1).ThenByDescending(x => x.CreatedAt);
