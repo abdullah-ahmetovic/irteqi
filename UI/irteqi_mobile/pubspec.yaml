@@ -1,0 +1,47 @@
+name: irteqi_mobile
+description: "Irteqi — mobilna aplikacija za učenike."
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.14.3
+
+dependencies:
+  audioplayers: ^6.8.1
+  file_picker: ^13.6.3
+  flutter:
+    sdk: flutter
+  http: ^1.7.0
+  http_parser: ^4.1.3
+  intl: ^0.20.3
+  material_ui: ^1.1.0
+  permission_handler: ^13.1.1
+  provider: ^6.1.6
+  record: ^7.2.0
+  signalr_netcore: ^1.4.4
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+
+  # Fontovi su ugrađeni u aplikaciju (licenca SIL OFL 1.1, assets/fonts/OFL-*.txt),
+  # da tekst izgleda isto na svakom telefonu.
+  fonts:
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter-Regular.ttf
+        - asset: assets/fonts/Inter-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Inter-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Inter-Bold.ttf
+          weight: 700
+    - family: Amiri
+      fonts:
+        - asset: assets/fonts/Amiri-Regular.ttf
+        - asset: assets/fonts/Amiri-Bold.ttf
+          weight: 700

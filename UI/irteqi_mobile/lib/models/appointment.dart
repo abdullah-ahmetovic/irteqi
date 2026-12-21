@@ -1,0 +1,57 @@
+import 'enums.dart';
+import 'json_helpers.dart';
+
+/// Termin preslušavanja ili ispita kod učitelja.
+class Appointment {
+  Appointment({
+    required this.id,
+    required this.teacherName,
+    required this.typeName,
+    required this.startAt,
+    required this.endAt,
+    required this.status,
+    this.studentNote,
+    this.teacherNote,
+    this.cancelReason,
+    required this.canCancel,
+  });
+
+  final int id;
+  final String teacherName, typeName;
+  final String? studentNote, teacherNote, cancelReason;
+  final DateTime startAt, endAt;
+  final AppointmentStatus status;
+
+  /// Učenik može otkazati najkasnije 2 sata prije početka (provjerava API).
+  final bool canCancel;
+
+  int get minutes => endAt.difference(startAt).inMinutes;
+
+  bool get isActive => status == AppointmentStatus.pending || status == AppointmentStatus.confirmed;
+
+  factory Appointment.fromJson(Map<String, dynamic> json) => Appointment(
+        id: json['id'],
+        teacherName: json['teacherName'],
+        typeName: json['appointmentTypeName'],
+        startAt: parseUtc(json['startAt']),
+        endAt: parseUtc(json['endAt']),
+        status: enumByName(AppointmentStatus.values, json['status']),
+        studentNote: json['studentNote'],
+        teacherNote: json['teacherNote'],
+        cancelReason: json['cancelReason'],
+        canCancel: json['canStudentCancel'],
+      );
+}
+
+/// Slobodan termin učitelja za odabrani dan.
+class FreeSlot {
+  FreeSlot({required this.startAt, required this.time});
+
+  final DateTime startAt;
+
+  /// Vrijeme akademije za prikaz, npr. „17:20“.
+  final String time;
+
+  factory FreeSlot.fromJson(Map<String, dynamic> json) =>
+      FreeSlot(startAt: parseUtc(json['startAt']), time: json['localTime']);
+}
