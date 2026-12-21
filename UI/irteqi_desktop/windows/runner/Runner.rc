@@ -89,13 +89,13 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
-            VALUE "CompanyName", "ba.irteqi" "\0"
-            VALUE "FileDescription", "irteqi_desktop" "\0"
+            VALUE "CompanyName", "Irteqi" "\0"
+            VALUE "FileDescription", "Irteqi" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "irteqi_desktop" "\0"
-            VALUE "LegalCopyright", "Copyright (C) 2026 ba.irteqi. All rights reserved." "\0"
+            VALUE "LegalCopyright", "Copyright (C) 2026 Irteqi" "\0"
             VALUE "OriginalFilename", "irteqi_desktop.exe" "\0"
-            VALUE "ProductName", "irteqi_desktop" "\0"
+            VALUE "ProductName", "Irteqi" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END
