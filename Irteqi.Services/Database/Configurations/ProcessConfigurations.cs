@@ -18,6 +18,8 @@ public class EnrollmentRequestConfiguration : IEntityTypeConfiguration<Enrollmen
         // Učenik može imati najviše jedan zahtjev koji je na čekanju ili odobren.
         b.HasIndex(x => x.StudentId).IsUnique().HasFilter("[Status] IN (0, 1)");
         b.HasIndex(x => new { x.AssignedTeacherId, x.Status });
+        // Status se mijenja samo ako je u bazi još onaj koji je pročitan (dvije istovremene odluke ne mogu obje proći).
+        b.Property(x => x.Status).IsConcurrencyToken();
     }
 }
 
@@ -55,6 +57,8 @@ public class PlanTaskConfiguration : IEntityTypeConfiguration<PlanTask>
         b.HasOne(x => x.Surah).WithMany().HasForeignKey(x => x.SurahId);
         b.HasOne(x => x.MemorizedSegment).WithMany().HasForeignKey(x => x.MemorizedSegmentId);
         b.HasIndex(x => new { x.PlanId, x.Status });
+        // Npr. učitelj otkazuje zadatak u istom trenutku kad ga učenik predaje: uspijeva samo jedan.
+        b.Property(x => x.Status).IsConcurrencyToken();
         b.ToTable(t => t.HasCheckConstraint("CK_PlanTasks_Range", "[AyahFrom] >= 1 AND [AyahFrom] <= [AyahTo]"));
     }
 }
@@ -121,6 +125,8 @@ public class AppointmentConfiguration : IEntityTypeConfiguration<Appointment>
         // Učitelj ne može imati dva aktivna termina u istom trenutku (preklapanje se dodatno provjerava u servisu).
         b.HasIndex(x => new { x.TeacherId, x.StartAt }).IsUnique().HasFilter("[Status] IN (0, 1)");
         b.HasIndex(x => new { x.StudentId, x.Status });
+        // Npr. učitelj potvrđuje termin u istom trenutku kad ga učenik otkazuje: uspijeva samo jedan.
+        b.Property(x => x.Status).IsConcurrencyToken();
         b.ToTable(t => t.HasCheckConstraint("CK_Appointments_Time", "[EndAt] > [StartAt]"));
     }
 }

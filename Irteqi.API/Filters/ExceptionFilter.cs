@@ -12,6 +12,7 @@ namespace Irteqi.API.Filters;
 /// </summary>
 public class ExceptionFilter : ExceptionFilterAttribute
 {
+    private const int DeadlockVictim = 1205;
     private readonly ILogger<ExceptionFilter> _logger;
 
     public ExceptionFilter(ILogger<ExceptionFilter> logger)
@@ -29,6 +30,9 @@ public class ExceptionFilter : ExceptionFilterAttribute
             // Jedinstveni indeks u bazi je spriječio duplikat (npr. dva istovremena zahtjeva).
             DbUpdateException { InnerException: SqlException { Number: 2601 or 2627 } } =>
                 (StatusCodes.Status400BadRequest, "Isti zapis već postoji. Osvježite prikaz i pokušajte ponovo."),
+            // Neko drugi je u istom trenutku promijenio iste podatke, pa je ova promjena poništena.
+            var e when IsConcurrencyConflict(e) =>
+                (StatusCodes.Status409Conflict, "Podaci su u međuvremenu promijenjeni. Osvježite prikaz i pokušajte ponovo."),
             _ => (StatusCodes.Status500InternalServerError, "Došlo je do greške na serveru. Pokušajte ponovo."),
         };
 
@@ -40,5 +44,14 @@ public class ExceptionFilter : ExceptionFilterAttribute
             StatusCode = status,
         };
         context.ExceptionHandled = true;
+    }
+
+    /// <summary>Status je u međuvremenu promijenjen ili je SQL Server prekinuo jednu od dvije transakcije koje čekaju jedna drugu (greška 1205).</summary>
+    private static bool IsConcurrencyConflict(Exception? exception)
+    {
+        for (var e = exception; e is not null; e = e.InnerException)
+            if (e is DbUpdateConcurrencyException or SqlException { Number: DeadlockVictim })
+                return true;
+        return false;
     }
 }

@@ -50,6 +50,7 @@ namespace Irteqi.Services.Database.Migrations
                         .HasColumnType("datetime2");
 
                     b.Property<int>("Status")
+                        .IsConcurrencyToken()
                         .HasColumnType("int");
 
                     b.Property<int>("StudentId")
@@ -381,6 +382,7 @@ namespace Irteqi.Services.Database.Migrations
                         .HasColumnType("nvarchar(500)");
 
                     b.Property<int>("Status")
+                        .IsConcurrencyToken()
                         .HasColumnType("int");
 
                     b.Property<int>("StudentId")
@@ -781,6 +783,7 @@ namespace Irteqi.Services.Database.Migrations
                         .HasColumnType("int");
 
                     b.Property<int>("Status")
+                        .IsConcurrencyToken()
                         .HasColumnType("int");
 
                     b.Property<int>("SurahId")
