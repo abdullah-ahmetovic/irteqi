@@ -214,6 +214,7 @@ class SearchSelect<T> extends FormField<T> {
             enabled: enabled,
             initialSelection: state.value,
             expandedInsets: EdgeInsets.zero,
+            inputDecorationTheme: Theme.of(state.context).inputDecorationTheme,
             menuHeight: 320,
             hintText: hint,
             errorText: state.errorText,

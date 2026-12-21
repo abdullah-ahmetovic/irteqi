@@ -52,6 +52,8 @@ class AppTheme {
       textTheme: const TextTheme(
         bodyMedium: TextStyle(fontSize: 14, color: AppColors.text, height: 1.4, letterSpacing: 0),
         bodyLarge: TextStyle(fontSize: 14, color: AppColors.text, letterSpacing: 0),
+        // Tekst odabrane stavke u padajućoj listi.
+        titleMedium: TextStyle(fontSize: 14, color: AppColors.text, fontWeight: FontWeight.w400, letterSpacing: 0),
       ),
       inputDecorationTheme: InputDecorationThemeData(
         isDense: true,

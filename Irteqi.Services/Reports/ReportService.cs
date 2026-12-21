@@ -67,7 +67,8 @@ public class ReportService : IReportService
             .Select(r => new
             {
                 r.ReviewedAt, r.Grade, r.Outcome, r.Comment, r.Submission.AttemptNo,
-                Segment = r.Submission.PlanTask.Surah.NameBosnian + " " + r.Submission.PlanTask.AyahFrom + "–" + r.Submission.PlanTask.AyahTo,
+                Segment = r.Submission.PlanTask.Surah.NameBosnian + " " + r.Submission.PlanTask.AyahFrom + "–" + r.Submission.PlanTask.AyahTo +
+                    (r.Submission.PlanTask.Type == TaskType.Revision ? " (ponavljanje)" : ""),
             })
             .OrderBy(r => r.ReviewedAt)
             .ToListAsync(ct);

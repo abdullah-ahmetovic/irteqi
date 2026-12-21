@@ -1,7 +1,7 @@
 /// Validacija na klijentu — ista pravila kao na API-ju. Poruka se prikazuje ispod polja.
 class Validators {
   static final _email = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]{2,}$');
-  static final _phone = RegExp(r'^\+387 6\d \d{3} \d{3,4}$');
+  static final _phone = RegExp(r'^(\+387|00387|0)6\d{7,8}$');
   static final _username = RegExp(r'^[a-zA-Z0-9._]{3,50}$');
 
   static String? required(String? value, String message) => value == null || value.trim().isEmpty ? message : null;
@@ -19,9 +19,12 @@ class Validators {
     return _email.hasMatch(value.trim()) ? null : 'Unesite e-mail u formatu ime@domena.ba';
   }
 
+  /// Razmaci nisu bitni; API broj uvijek sačuva kao „+387 6X XXX XXX“.
   static String? phone(String? value) {
     if (value == null || value.trim().isEmpty) return null;
-    return _phone.hasMatch(value.trim()) ? null : 'Unesite telefon u formatu +387 6X XXX XXX';
+    return _phone.hasMatch(value.replaceAll(RegExp(r'[\s/-]'), ''))
+        ? null
+        : 'Unesite ispravan broj, npr. 061 222 333.';
   }
 
   static String? username(String? value) {

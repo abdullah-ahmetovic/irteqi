@@ -153,7 +153,7 @@ class _ProfileDialogState extends State<ProfileDialog> {
                 child: TextFormField(
                   controller: _phone,
                   validator: Validators.phone,
-                  decoration: const InputDecoration(helperText: 'Format: +387 6X XXX XXX'),
+                  decoration: const InputDecoration(helperText: 'npr. 061 222 333'),
                 ),
               ),
             ),

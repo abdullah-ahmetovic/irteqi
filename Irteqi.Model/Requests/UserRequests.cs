@@ -18,8 +18,9 @@ public abstract class UserDataRequest
     [StringLength(100, ErrorMessage = "E-mail može imati najviše 100 znakova.")]
     public string Email { get; set; } = null!;
 
-    [RegularExpression(@"^\+387 6\d \d{3} \d{3,4}$", ErrorMessage = "Telefon mora biti u formatu +387 6X XXX XXX.")]
-    public string? Phone { get; set; }
+    [RegularExpression(@"^\+387 6\d \d{3} \d{3,4}$", ErrorMessage = "Unesite ispravan broj mobitela, npr. +387 61 222 333 ili 061 222 333.")]
+    public string? Phone { get => _phone; set => _phone = PhoneNumber.Format(value); }
+    private string? _phone;
 
     public int? CityId { get; set; }
 }

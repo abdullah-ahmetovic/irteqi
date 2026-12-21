@@ -409,7 +409,7 @@ public class TestDataSeeder
         Notify(student.Id, "Upis je odobren", $"Vaš učitelj je {teacher.FirstName} {teacher.LastName}.", NotificationType.Enrollment, 24 * 20, true);
         Notify(student.Id, "Novi zadatak", "Novo gradivo dodano u vaš plan.", NotificationType.Task, 24 * 5, true);
         Notify(student.Id, "Vraćeno na ponavljanje", "Ocjena 2/5 — pogledajte označene greške.", NotificationType.Submission, 70, false);
-        Notify(student.Id, "Termin: Odobreno", "Preslušavanje je potvrđeno.", NotificationType.Appointment, 20, false);
+        Notify(student.Id, "Termin: Potvrđeno", "Preslušavanje kod učitelja je potvrđeno.", NotificationType.Appointment, 20, false);
         Notify(student.Id, "Nova obavijest", "Ramazanski program preslušavanja", NotificationType.News, 22, false);
         Notify(teacher.Id, "Nova predaja", "Učenik je predao snimak za pregled.", NotificationType.Submission, 3, false);
         Notify(teacher.Id, "Novi zahtjev za termin", "Preslušavanje, sljedeće sedmice.", NotificationType.Appointment, 10, false);
