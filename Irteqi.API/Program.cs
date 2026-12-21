@@ -125,7 +125,12 @@ builder.Services.AddControllers(o =>
         o.Filters.Add<ExceptionFilter>();
         o.Filters.Add<NotificationPushFilter>();
     })
-    .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+    .AddJsonOptions(o =>
+    {
+        o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter());
+        // Poruke o neispravnom JSON-u ne smiju otkrivati nazive klasa iz koda.
+        o.AllowInputFormatterExceptionMessages = false;
+    });
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(o =>
 {

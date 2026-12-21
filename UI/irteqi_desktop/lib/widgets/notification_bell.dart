@@ -20,16 +20,33 @@ class NotificationBell extends StatefulWidget {
 
 class _NotificationBellState extends State<NotificationBell> {
   final _menu = MenuController();
+  late final _provider = context.read<NotificationProvider>();
   Future<SearchResult<AppNotification>>? _latest;
 
+  @override
+  void initState() {
+    super.initState();
+    _provider.addListener(_refreshOpenMenu);
+  }
+
+  @override
+  void dispose() {
+    _provider.removeListener(_refreshOpenMenu);
+    super.dispose();
+  }
+
+  /// Otvorena lista se osvježava čim stigne nova notifikacija ili se neka označi pročitanom.
+  void _refreshOpenMenu() {
+    if (_menu.isOpen) _loadLatest();
+  }
+
   void _loadLatest() => setState(() {
-        _latest = context.read<NotificationProvider>().get(pageSize: 6);
+        _latest = _provider.get(pageSize: 6);
       });
 
   Future<void> _markAll() async {
     try {
-      await context.read<NotificationProvider>().markAllRead();
-      _loadLatest();
+      await _provider.markAllRead();
     } catch (e) {
       if (mounted) showError(context, e);
     }
@@ -84,7 +101,7 @@ class _NotificationBellState extends State<NotificationBell> {
               onRetry: _loadLatest,
               builder: (result) => result.items.isEmpty
                   ? const EmptyState('Nemate notifikacija.', icon: Icons.notifications_none)
-                  : Column(children: [for (final n in result.items) NotificationTile(n, compact: true, onOpened: _menu.close, onRead: _loadLatest)]),
+                  : Column(children: [for (final n in result.items) NotificationTile(n, compact: true, onOpened: _menu.close)]),
             ),
           const Divider(),
           TextButton(
@@ -100,15 +117,14 @@ class _NotificationBellState extends State<NotificationBell> {
 
 /// Jedna notifikacija; klik je označi pročitanom i otvori povezani zapis.
 class NotificationTile extends StatelessWidget {
-  const NotificationTile(this.notification, {super.key, this.compact = false, this.onOpened, this.onRead});
+  const NotificationTile(this.notification, {super.key, this.compact = false, this.onOpened});
   final AppNotification notification;
   final bool compact;
-  final VoidCallback? onOpened, onRead;
+  final VoidCallback? onOpened;
 
   Future<void> _markRead(BuildContext context) async {
     try {
       await context.read<NotificationProvider>().markRead(notification.id);
-      onRead?.call();
     } catch (e) {
       if (context.mounted) showError(context, e);
     }
