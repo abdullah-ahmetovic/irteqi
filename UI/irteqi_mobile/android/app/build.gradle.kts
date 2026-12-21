@@ -6,7 +6,8 @@ plugins {
 
 android {
     namespace = "ba.irteqi.irteqi_mobile"
-    compileSdk = flutter.compileSdkVersion
+    // Paket permission_handler traži Android SDK 37.
+    compileSdk = maxOf(37, flutter.compileSdkVersion)
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
