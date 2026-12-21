@@ -53,6 +53,18 @@ add_subdirectory(${FLUTTER_MANAGED_DIR})
 add_subdirectory("runner")
 
 
+# Paket "printing" ne radi kad putanja projekta ima razmak (npr. "RS II"), pa se
+# pdfium (ista verzija i SHA-256 kao u paketu) preuzima ovdje.
+set(PDFIUM_ARCHIVE "${CMAKE_BINARY_DIR}/pdfium-win-x64-5200-asset.tgz")
+set(PRINTING_PDFIUM_DIR "${CMAKE_BINARY_DIR}/pdfium-5200" CACHE PATH "" FORCE)
+if(NOT EXISTS "${PRINTING_PDFIUM_DIR}/PDFiumConfig.cmake")
+  file(DOWNLOAD
+    "https://github.com/bblanchon/pdfium-binaries/releases/download/chromium/5200/pdfium-win-x64.tgz"
+    "${PDFIUM_ARCHIVE}"
+    EXPECTED_HASH SHA256=8e900c3e5103ae9a3aa7800653e804575c687d132fcfb4deda7bb2ce04aca8d2)
+  file(ARCHIVE_EXTRACT INPUT "${PDFIUM_ARCHIVE}" DESTINATION "${PRINTING_PDFIUM_DIR}")
+endif()
+
 # Generated plugin build rules, which manage building the plugins and adding
 # them to the application.
 include(flutter/generated_plugins.cmake)
