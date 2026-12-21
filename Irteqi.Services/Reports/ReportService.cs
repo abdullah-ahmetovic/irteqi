@@ -1,3 +1,4 @@
+using System.Globalization;
 using Irteqi.Model;
 using Irteqi.Model.Enums;
 using Irteqi.Model.Exceptions;
@@ -21,6 +22,9 @@ public interface IReportService
 /// <summary>PDF izvještaji (D14). Podaci se računaju u bazi, a PDF crta QuestPDF.</summary>
 public class ReportService : IReportService
 {
+    /// <summary>Decimalni zarez kao u aplikacijama, bez obzira na jezik računara ili kontejnera.</summary>
+    private static readonly NumberFormatInfo Decimals = new() { NumberDecimalSeparator = "," };
+
     private const string Accent = "#1F6F5C";
     private readonly IrteqiDbContext _context;
     private readonly IAccessService _access;
@@ -98,8 +102,8 @@ public class ReportService : IReportService
             col.Item().Element(c => KeyValues(c,
                 ("Novo naučeno", $"{newMaterial.Sum(x => x.AyahTo - x.AyahFrom + 1)} ajeta ({newMaterial.Count} {Tasks(newMaterial.Count)})"),
                 ("Broj predaja", submissionCount.ToString()),
-                ("Prosječna ocjena", reviews.Count == 0 ? "—" : reviews.Average(r => (double)r.Grade).ToString("0.00")),
-                ("Odobreno iz prvog pokušaja", approved.Count == 0 ? "—" : $"{approved.Count(r => r.AttemptNo == 1) * 100 / approved.Count} % ({approved.Count(r => r.AttemptNo == 1)} od {approved.Count})"),
+                ("Prosječna ocjena", reviews.Count == 0 ? "—" : reviews.Average(r => (double)r.Grade).ToString("0.00", Decimals)),
+                ("Odobreno iz prvog pokušaja", approved.Count == 0 ? "—" : $"{Math.Round(approved.Count(r => r.AttemptNo == 1) * 100.0 / approved.Count):0} % ({approved.Count(r => r.AttemptNo == 1)} od {approved.Count})"),
                 ("Održani termini", appointments.Count.ToString())));
 
             col.Item().Element(c => Section(c, "Novo naučeno gradivo"));
@@ -173,7 +177,7 @@ public class ReportService : IReportService
 
             col.Item().Element(c => Section(c, "Po učeniku"));
             col.Item().Element(c => SimpleTable(c, ["Učenik", "Predaje", "Prosjek", "Zakašnjele predaje", "Istekao rok", "Novo naučeno"],
-                rows.Select(r => new[] { r.Name, r.Submissions.ToString(), r.Average?.ToString("0.00") ?? "—", r.Late.ToString(),
+                rows.Select(r => new[] { r.Name, r.Submissions.ToString(), r.Average?.ToString("0.00", Decimals) ?? "—", r.Late.ToString(),
                     r.Overdue.ToString(), $"{r.NewAyahs} ajeta" })));
 
             col.Item().Element(c => Section(c, "Termini po statusu"));
