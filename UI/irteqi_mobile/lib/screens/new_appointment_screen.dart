@@ -49,7 +49,7 @@ class _NewAppointmentScreenState extends State<NewAppointmentScreen> with FormSu
   void _selectDate(DateTime date) => setState(() {
         _date = date;
         _slot = null;
-        _slots = context.read<AppointmentProvider>().getFreeSlots(date);
+        _slots = context.read<AppointmentProvider>().getFreeSlots(date, _typeId);
       });
 
   Future<void> _book() async {
@@ -92,7 +92,7 @@ class _NewAppointmentScreenState extends State<NewAppointmentScreen> with FormSu
             AppCard(
               child: Row(
                 children: [
-                  UserAvatar(userId: teacher!.teacherId!, name: teacher.teacherName!, size: 40),
+                  UserAvatar(userId: teacher!.teacherId!, name: teacher.teacherName!, imagePath: teacher.teacherImagePath, size: 40),
                   const SizedBox(width: 12),
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -115,6 +115,7 @@ class _NewAppointmentScreenState extends State<NewAppointmentScreen> with FormSu
               required: true,
               child: _slotGrid(),
             ),
+            _hint('Zauzeti termini se ne prikazuju.'),
           ],
           const SizedBox(height: 14),
           LabeledField(
@@ -156,7 +157,10 @@ class _NewAppointmentScreenState extends State<NewAppointmentScreen> with FormSu
                   for (final t in snapshot.data ?? <AppointmentType>[])
                     DropdownMenuItem(value: t.id, child: Text('${t.name} (${t.defaultMinutes} min)')),
                 ],
-                onChanged: (v) => _typeId = v,
+                onChanged: (v) {
+                  _typeId = v;
+                  if (_date != null) _selectDate(_date!);
+                },
                 validator: (v) => v == null ? 'Odaberite tip termina.' : null,
               ),
       );

@@ -20,6 +20,7 @@ public class StatisticsService : IStatisticsService
     private readonly IAccessService _access;
     private readonly AcademyClock _clock;
     private readonly IMemoryCache _cache;
+    public const string SurahsCacheKey = "surahs";
 
     public StatisticsService(IrteqiDbContext context, IAccessService access, AcademyClock clock, IMemoryCache cache)
     {
@@ -36,10 +37,9 @@ public class StatisticsService : IStatisticsService
             .Where(e => e.AssignedTeacherId == teacherId && e.Status == EnrollmentStatus.Confirmed)
             .Select(e => e.StudentId);
 
-        var todayLocal = DateOnly.FromDateTime(_clock.ToLocal(DateTime.UtcNow));
+        var todayLocal = _clock.Today;
         var todayStart = _clock.ToUtc(todayLocal, TimeOnly.MinValue);
         var todayEnd = _clock.ToUtc(todayLocal.AddDays(1), TimeOnly.MinValue);
-        var todayUtcDate = DateOnly.FromDateTime(DateTime.UtcNow);
         var since = todayStart.AddDays(-13);
 
         var response = new TeacherDashboardResponse
@@ -47,19 +47,21 @@ public class StatisticsService : IStatisticsService
             PendingSubmissions = await _context.Submissions.CountAsync(s => students.Contains(s.PlanTask.Plan.StudentId) &&
                 s.Review == null && s.PlanTask.Status == PlanTaskStatus.Submitted, ct),
             TodayAppointments = await _context.Appointments.CountAsync(a => a.TeacherId == teacherId && a.StartAt >= todayStart &&
-                a.StartAt < todayEnd && (a.Status == AppointmentStatus.Pending || a.Status == AppointmentStatus.Confirmed), ct),
+                a.StartAt < todayEnd && a.Status != AppointmentStatus.Rejected && a.Status != AppointmentStatus.Cancelled, ct),
             ActiveStudents = await students.CountAsync(ct),
             OverdueTasks = await _context.PlanTasks.CountAsync(t => students.Contains(t.Plan.StudentId) && !t.Plan.IsArchived &&
-                t.DueDate < todayUtcDate && (t.Status == PlanTaskStatus.Pending || t.Status == PlanTaskStatus.Returned), ct),
+                t.DueDate < todayLocal && (t.Status == PlanTaskStatus.Pending || t.Status == PlanTaskStatus.Returned), ct),
         };
 
         var submissions = await _context.Submissions.AsNoTracking()
             .Where(s => students.Contains(s.PlanTask.Plan.StudentId) && s.SubmittedAt >= since)
             .Select(s => new { s.SubmittedAt, Grade = s.Review == null ? (int?)null : s.Review.Grade })
             .ToListAsync(ct);
+        var allGrades = submissions.Where(s => s.Grade.HasValue).Select(s => (double)s.Grade!.Value).ToList();
+        response.AverageGrade = allGrades.Count == 0 ? null : Math.Round(allGrades.Average(), 2);
         for (var day = todayLocal.AddDays(-13); day <= todayLocal; day = day.AddDays(1))
         {
-            var ofDay = submissions.Where(s => DateOnly.FromDateTime(_clock.ToLocal(s.SubmittedAt)) == day).ToList();
+            var ofDay = submissions.Where(s => _clock.DateOf(s.SubmittedAt) == day).ToList();
             var grades = ofDay.Where(s => s.Grade.HasValue).Select(s => (double)s.Grade!.Value).ToList();
             response.Last14Days.Add(new DailyActivity
             {
@@ -80,11 +82,14 @@ public class StatisticsService : IStatisticsService
         var weekEnd = _clock.ToUtc(monday.AddDays(7), TimeOnly.MinValue);
         var firstMonth = new DateTime(nowLocal.Year, nowLocal.Month, 1).AddMonths(-11);
 
+        var enrollments = await _context.EnrollmentRequests.GroupBy(e => e.Status)
+            .Select(g => new { Status = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.Status, x => x.Count, ct);
         var response = new AdminDashboardResponse
         {
-            ActiveStudents = await _context.EnrollmentRequests.CountAsync(e => e.Status == EnrollmentStatus.Confirmed, ct),
+            ActiveStudents = enrollments.GetValueOrDefault(EnrollmentStatus.Confirmed),
             Teachers = await _context.TeacherProfiles.CountAsync(t => t.User.IsActive && !t.User.IsBlocked, ct),
-            PendingEnrollments = await _context.EnrollmentRequests.CountAsync(e => e.Status == EnrollmentStatus.Pending, ct),
+            PendingEnrollments = enrollments.GetValueOrDefault(EnrollmentStatus.Pending),
             AppointmentsThisWeek = await _context.Appointments.CountAsync(a => a.StartAt >= weekStart && a.StartAt < weekEnd &&
                 a.Status != AppointmentStatus.Rejected && a.Status != AppointmentStatus.Cancelled, ct),
         };
@@ -142,7 +147,7 @@ public class StatisticsService : IStatisticsService
         };
 
         // Prosječna ocjena po sedmicama (zadnjih 8 sedmica).
-        var todayLocal = DateOnly.FromDateTime(_clock.ToLocal(DateTime.UtcNow));
+        var todayLocal = _clock.Today;
         var thisMonday = todayLocal.AddDays(-(((int)todayLocal.DayOfWeek + 6) % 7));
         var firstMonday = thisMonday.AddDays(-7 * 7);
         var since = _clock.ToUtc(firstMonday, TimeOnly.MinValue);
@@ -154,7 +159,7 @@ public class StatisticsService : IStatisticsService
         {
             var inWeek = reviews.Where(r =>
             {
-                var d = DateOnly.FromDateTime(_clock.ToLocal(r.ReviewedAt));
+                var d = _clock.DateOf(r.ReviewedAt);
                 return d >= week && d < week.AddDays(7);
             }).ToList();
             response.WeeklyGrades.Add(new WeeklyGrade
@@ -165,8 +170,16 @@ public class StatisticsService : IStatisticsService
             });
         }
 
+        // Sura je završena ovog mjeseca ako je naučena cijela, a zadnji dio joj je dodan u tekućem mjesecu.
+        var monthStart = _clock.StartOfDayUtc(new DateOnly(todayLocal.Year, todayLocal.Month, 1));
+        var learnedThisMonth = await _context.MemorizedSegments
+            .Where(s => s.StudentId == studentId && s.Source == SegmentSource.Task && s.MemorizedAt >= monthStart)
+            .Select(s => s.SurahId).Distinct().ToListAsync(ct);
+        response.SurahsCompletedThisMonth = response.Surahs.Count(s => s.MemorizedAyahs == s.AyahCount && learnedThisMonth.Contains(s.SurahId));
+
+        var since30 = DateTime.UtcNow.AddDays(-30);
         response.MistakesByType = await _context.SubmissionMistakes
-            .Where(m => m.Review.Submission.PlanTask.Plan.StudentId == studentId)
+            .Where(m => m.Review.Submission.PlanTask.Plan.StudentId == studentId && m.Review.ReviewedAt >= since30)
             .GroupBy(m => new { m.MistakeTypeId, m.MistakeType.Name, m.MistakeType.ColorHex })
             .Select(g => new MistakeTypeCount { MistakeTypeId = g.Key.MistakeTypeId, Name = g.Key.Name, ColorHex = g.Key.ColorHex, Count = g.Count() })
             .OrderByDescending(x => x.Count)
@@ -181,7 +194,7 @@ public class StatisticsService : IStatisticsService
                 .OrderBy(x => x.Key).ToDictionaryAsync(x => x.Key, x => x.Count, ct))!;
 
     private async Task<List<Surah>> GetSurahsAsync(CancellationToken ct) =>
-        (await _cache.GetOrCreateAsync("surahs", entry =>
+        (await _cache.GetOrCreateAsync(SurahsCacheKey, entry =>
         {
             entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(10); // bosanski nazivi se mogu urediti
             return _context.Surahs.AsNoTracking().OrderBy(s => s.Id).ToListAsync(ct);

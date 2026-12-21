@@ -16,7 +16,7 @@ import '../widgets/paged_table.dart';
 import '../widgets/quran_text.dart';
 import '../widgets/reference_dialog.dart';
 
-/// D13 — referentni podaci: svaki tab ima pretragu, dodavanje, izmjenu i brisanje.
+/// Referentni podaci: svaki tab ima pretragu, dodavanje, izmjenu i brisanje.
 /// Kur'anski tekst je nepromjenjiv: uređuju se samo bosanski naziv i značenje sure.
 class ReferenceDataScreen extends StatefulWidget {
   const ReferenceDataScreen({super.key});
@@ -115,7 +115,7 @@ class _ReferenceDataScreenState extends State<ReferenceDataScreen> with SingleTi
         3 => _CrudTab<ScheduleSlot>(
             provider: context.read<ScheduleSlotProvider>(),
             newTitle: 'Novi blok rasporeda',
-            searchable: false,
+            choice: ('Dan', 'dayOfWeek', {for (final d in WeekDay.values) d.apiName: d.label}),
             idOf: (s) => s.id,
             nameOf: (s) => '${s.day.label} ${s.startTime}–${s.endTime}',
             columns: [
@@ -175,7 +175,7 @@ class _CrudTab<T> extends StatefulWidget {
     required this.nameOf,
     required this.columns,
     required this.fields,
-    this.searchable = true,
+    this.choice,
   });
 
   final BaseCrudProvider<T> provider;
@@ -184,7 +184,9 @@ class _CrudTab<T> extends StatefulWidget {
   final String Function(T) nameOf;
   final List<TableColumnDef<T>> columns;
   final Future<List<FieldSpec>> Function(T? item) fields;
-  final bool searchable;
+
+  /// Filter iz padajuće liste umjesto pretrage po nazivu: oznaka, parametar API-ja i vrijednosti.
+  final (String label, String parameter, Map<String, String> options)? choice;
 
   @override
   State<_CrudTab<T>> createState() => _CrudTabState<T>();
@@ -192,6 +194,7 @@ class _CrudTab<T> extends StatefulWidget {
 
 class _CrudTabState<T> extends State<_CrudTab<T>> {
   String _text = '';
+  String? _selected;
 
   Future<void> _edit([T? item]) async {
     try {
@@ -225,19 +228,27 @@ class _CrudTabState<T> extends State<_CrudTab<T>> {
 
   @override
   Widget build(BuildContext context) {
+    final choice = widget.choice;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Row(children: [
-          if (widget.searchable) SearchBox(hint: 'Pretraži po nazivu...', onChanged: (v) => setState(() => _text = v)),
+          if (choice == null)
+            SearchBox(hint: 'Pretraži po nazivu...', onChanged: (v) => setState(() => _text = v))
+          else
+            FilterDropdown<String>(label: choice.$1, value: _selected, options: choice.$3, onChanged: (v) => setState(() => _selected = v)),
           const Spacer(),
           ActionButton(label: widget.newTitle, icon: Icons.add, style: ActionStyle.primary, onPressed: _edit),
         ]),
         const SizedBox(height: 14),
         PagedTable<T>(
-          filter: _text,
+          filter: (_text, _selected),
           refreshOn: widget.provider,
-          load: (page, size) => widget.provider.get(filter: {'name': _text}, page: page, pageSize: size),
+          load: (page, size) => widget.provider.get(
+            filter: {if (choice == null) 'name': _text else choice.$2: _selected, 'newestFirst': true},
+            page: page,
+            pageSize: size,
+          ),
           emptyText: 'Nema podataka.',
           columns: [
             ...widget.columns,

@@ -4,7 +4,6 @@ import 'package:provider/provider.dart';
 import '../models/enums.dart';
 import '../models/json_helpers.dart';
 import '../models/plan.dart';
-import '../models/submission.dart';
 import '../providers/notification_provider.dart';
 import '../providers/process_providers.dart';
 import '../utils/app_theme.dart';
@@ -16,7 +15,7 @@ import '../widgets/live_page.dart';
 import '../widgets/master_screen.dart';
 import '../widgets/task_row.dart';
 
-typedef _PlanData = ({Plan? plan, List<PlanTask> tasks, Map<int, Submission> latest});
+typedef _PlanData = ({Plan? plan, List<PlanTask> tasks});
 
 /// Moj plan: napredak plana i zadaci grupisani po statusu. Klik na zadatak otvara detalje.
 class PlanScreen extends StatefulWidget {
@@ -32,13 +31,10 @@ class _PlanScreenState extends State<PlanScreen> {
 
   Future<_PlanData> _load() async {
     final taskProvider = context.read<PlanTaskProvider>();
-    final submissions = context.read<SubmissionProvider>();
     final plan = await context.read<PlanProvider>().getMine();
-    if (plan == null) return (plan: null, tasks: <PlanTask>[], latest: <int, Submission>{});
-    final tasks = taskProvider.getAll(filter: {'planId': plan.id, 'type': _type?.apiName, 'text': _text});
-    final latest = submissions.getLatestByTask();
-    await Future.wait([tasks, latest]);
-    return (plan: plan, tasks: await tasks, latest: await latest);
+    if (plan == null) return (plan: null, tasks: <PlanTask>[]);
+    final tasks = await taskProvider.getAll(filter: {'planId': plan.id, 'type': _type?.apiName, 'text': _text});
+    return (plan: plan, tasks: tasks);
   }
 
   @override
@@ -119,7 +115,7 @@ class _PlanScreenState extends State<PlanScreen> {
           child: Text(status.label.toUpperCase(),
               style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, letterSpacing: 0.3, color: AppColors.faint)),
         ),
-      for (final t in tasks) TaskRow(t, latest: data.latest[t.id]),
+      for (final t in tasks) TaskRow(t),
     ];
   }
 }

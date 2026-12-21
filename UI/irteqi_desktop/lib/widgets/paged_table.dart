@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../models/json_helpers.dart';
+import '../providers/base_provider.dart';
 import '../utils/app_theme.dart';
 import 'common.dart';
 
@@ -16,7 +17,7 @@ class TableColumnDef<T> {
 }
 
 /// Tabela sa stranicama. Podatke učitava sama preko [load]; kad se promijeni [filter],
-/// vraća se na prvu stranicu, a kad [refreshOn] javi izmjenu, osvježi trenutnu stranicu.
+/// vraća se na prvu stranicu, a kad [refreshOn] javi izmjenu, osvježi se (poslije dodavanja prikaže prvu stranicu).
 class PagedTable<T> extends StatefulWidget {
   const PagedTable({
     super.key,
@@ -49,11 +50,25 @@ class _PagedTableState<T> extends State<PagedTable<T>> {
   Object? _error;
   bool _loading = false;
   int _requestNo = 0;
+  late int? _insertCount = _currentInsertCount;
+
+  int? get _currentInsertCount => switch (widget.refreshOn) {
+        final BaseProvider provider => provider.insertCount,
+        _ => null,
+      };
+
+  void _onDataChanged() {
+    if (_insertCount != _currentInsertCount) {
+      _insertCount = _currentInsertCount;
+      _page = 0;
+    }
+    _load();
+  }
 
   @override
   void initState() {
     super.initState();
-    widget.refreshOn?.addListener(_load);
+    widget.refreshOn?.addListener(_onDataChanged);
     _load();
   }
 
@@ -61,8 +76,8 @@ class _PagedTableState<T> extends State<PagedTable<T>> {
   void didUpdateWidget(PagedTable<T> old) {
     super.didUpdateWidget(old);
     if (old.refreshOn != widget.refreshOn) {
-      old.refreshOn?.removeListener(_load);
-      widget.refreshOn?.addListener(_load);
+      old.refreshOn?.removeListener(_onDataChanged);
+      widget.refreshOn?.addListener(_onDataChanged);
     }
     if (old.filter != widget.filter) {
       _page = 0;
@@ -72,7 +87,7 @@ class _PagedTableState<T> extends State<PagedTable<T>> {
 
   @override
   void dispose() {
-    widget.refreshOn?.removeListener(_load);
+    widget.refreshOn?.removeListener(_onDataChanged);
     super.dispose();
   }
 

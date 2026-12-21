@@ -18,10 +18,13 @@ import '../widgets/dialogs.dart';
 import '../widgets/form_fields.dart';
 import '../widgets/master_screen.dart';
 
-/// D7 — termini učitelja grupisani po danima i fiksni raspored akademije (samo za čitanje).
+/// Termini učitelja grupisani po danima i fiksni raspored akademije (samo za čitanje).
 /// Administrator ga otvara sa početne stranice: vidi termine svih učitelja i može ih otkazati.
 class AppointmentsScreen extends StatefulWidget {
-  const AppointmentsScreen({super.key});
+  const AppointmentsScreen({super.key, this.selected});
+
+  /// Termin iz notifikacije: prikazuje se njegov dan, a red je istaknut.
+  final Appointment? selected;
 
   @override
   State<AppointmentsScreen> createState() => _AppointmentsScreenState();
@@ -43,7 +46,9 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> {
   @override
   void initState() {
     super.initState();
-    if (_isAdmin) {
+    if (widget.selected != null) {
+      _from = _to = widget.selected!.startAt;
+    } else if (_isAdmin) {
       // Početna stranica administratora prikazuje broj termina u tekućoj sedmici (ponedjeljak–nedjelja).
       final now = DateTime.now();
       _from = DateTime(now.year, now.month, now.day - now.weekday + 1);
@@ -199,14 +204,13 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> {
   }
 
   Widget _row(Appointment a) {
-    final note = switch (a.status) {
-      AppointmentStatus.rejected || AppointmentStatus.cancelled => a.cancelReason == null ? null : 'Razlog: ${a.cancelReason}',
-      AppointmentStatus.completed => a.teacherNote,
-      _ => a.studentNote,
-    };
+    final note = a.remark;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-      decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: AppColors.rowLine))),
+      decoration: BoxDecoration(
+        color: a.id == widget.selected?.id ? AppColors.primary50 : null,
+        border: const Border(bottom: BorderSide(color: AppColors.rowLine)),
+      ),
       child: Row(children: [
         SizedBox(width: 60, child: Text(Fmt.time(a.startAt), style: const TextStyle(fontWeight: FontWeight.w700))),
         Expanded(

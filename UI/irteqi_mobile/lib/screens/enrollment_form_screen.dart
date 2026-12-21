@@ -32,6 +32,7 @@ class EnrollmentFormScreen extends StatefulWidget {
 
 class _EnrollmentFormScreenState extends State<EnrollmentFormScreen> with FormSubmit {
   final _goalNote = TextEditingController();
+  final _note = TextEditingController();
   final _segments = <Segment>[];
   late int? _cityId = context.read<AuthProvider>().user?.cityId;
   late Future<_Options> _options = _load();
@@ -43,6 +44,7 @@ class _EnrollmentFormScreenState extends State<EnrollmentFormScreen> with FormSu
   @override
   void dispose() {
     _goalNote.dispose();
+    _note.dispose();
     super.dispose();
   }
 
@@ -70,7 +72,7 @@ class _EnrollmentFormScreenState extends State<EnrollmentFormScreen> with FormSu
       onConfirm: () async {},
     );
     if (!confirmed || !mounted) return;
-    final goalNote = _goalNote.text.trim();
+    final goalNote = _goalNote.text.trim(), note = _note.text.trim();
     final sent = await submit(() => context.read<EnrollmentProvider>().submit({
           'dateOfBirth': Fmt.apiDate(_birth!),
           'cityId': _cityId,
@@ -78,6 +80,7 @@ class _EnrollmentFormScreenState extends State<EnrollmentFormScreen> with FormSu
           'goal': _goal!.apiName,
           'goalNote': _goal == StudyGoal.selectedSurahs ? goalNote : null,
           'dailyMinutes': _minutes.round(),
+          'note': note.isEmpty ? null : note,
           'priorSegments': [for (final s in _segments) s.toRequest()],
         }));
     if (!sent || !mounted) return;
@@ -231,6 +234,17 @@ class _EnrollmentFormScreenState extends State<EnrollmentFormScreen> with FormSu
             ],
           ),
         ),
+        LabeledField(
+          label: 'Napomena',
+          child: TextFormField(
+            controller: _note,
+            maxLines: 2,
+            maxLength: 500,
+            validator: (v) => Validators.length(v, 'Napomena', max: 500, required: false),
+            decoration: const InputDecoration(hintText: 'npr. Želim učiti subotom ujutro.', helperText: 'Opcionalno, do 500 znakova.'),
+          ),
+        ),
+        const SizedBox(height: 14),
         WideButton(label: 'Pošalji zahtjev', busy: busy, onPressed: _send),
       ],
     );

@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Irteqi.API.Controllers;
 
-/// <summary>Generički kontroler za čitanje (kao na vježbama). Svi endpointi traže prijavu.</summary>
+/// <summary>Generički kontroler za čitanje. Svi endpointi traže prijavu.</summary>
 [ApiController]
 [Route("[controller]")]
 [Authorize]

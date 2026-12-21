@@ -7,6 +7,5 @@ public enum NotificationType
     Task = 1,
     Submission = 2,
     Appointment = 3,
-    News = 4,
-    System = 5
+    News = 4
 }

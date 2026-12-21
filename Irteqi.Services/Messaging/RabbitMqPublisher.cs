@@ -5,16 +5,6 @@ using RabbitMQ.Client;
 
 namespace Irteqi.Services.Messaging;
 
-/// <summary>Podaci za spajanje na RabbitMQ iz .env (RABBITMQ_HOST, RABBITMQ_PORT, RABBITMQ_USER, RABBITMQ_PASSWORD).</summary>
-public record RabbitMqSettings(string Host, int Port, string User, string Password)
-{
-    public static RabbitMqSettings FromEnvironment() => new(
-        Environment.GetEnvironmentVariable("RABBITMQ_HOST") ?? "localhost",
-        int.Parse(Environment.GetEnvironmentVariable("RABBITMQ_PORT") ?? "5672"),
-        Environment.GetEnvironmentVariable("RABBITMQ_USER") ?? throw new InvalidOperationException("U .env fajlu nedostaje RABBITMQ_USER."),
-        Environment.GetEnvironmentVariable("RABBITMQ_PASSWORD") ?? throw new InvalidOperationException("U .env fajlu nedostaje RABBITMQ_PASSWORD."));
-}
-
 /// <summary>
 /// Objavljuje poruke za Worker. Jedna (singleton) konekcija za cijeli API; ako RabbitMQ nije dostupan,
 /// greška se loguje, a korisnikova akcija (koja je već snimljena u bazu) ne pada — e-mail je dodatno obavještenje.
@@ -64,6 +54,7 @@ public sealed class RabbitMqPublisher : IMessagePublisher, IAsyncDisposable
         if (_channel is { IsOpen: true })
             return _channel;
 
+        await ResetAsync();
         var factory = new ConnectionFactory
         {
             HostName = _settings.Host,

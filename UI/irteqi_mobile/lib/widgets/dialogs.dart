@@ -261,6 +261,8 @@ void showSuccess(BuildContext context, String message) => _showSnack(context, me
 
 void showError(BuildContext context, Object error) => _showSnack(context, error.toString(), AppColors.danger, Icons.error_outline);
 
+void showInfo(BuildContext context, String message) => _showSnack(context, message, AppColors.primaryDark, Icons.info_outline);
+
 void _showSnack(BuildContext context, String message, Color color, IconData icon) {
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()

@@ -16,7 +16,7 @@ import '../widgets/form_fields.dart';
 import '../widgets/master_screen.dart';
 import '../widgets/paged_table.dart';
 
-/// D12 — obavijesti sa slikom koje učenici vide u mobilnoj aplikaciji.
+/// Obavijesti sa slikom koje učenici vide u mobilnoj aplikaciji.
 class NewsScreen extends StatefulWidget {
   const NewsScreen({super.key});
 
@@ -180,9 +180,12 @@ class _NewsFormState extends State<_NewsForm> {
     setState(() => _publishedAt = DateTime(date.year, date.month, date.day, time.hour, time.minute));
   }
 
+  /// Objavljena obavijest se odmah vidi učenicima, pa datum objave ne može biti u budućnosti.
+  bool get _dateInFuture => _isPublished && _publishedAt.isAfter(DateTime.now());
+
   Future<void> _save() async {
     setState(() => _imageMissing = widget.news == null && _image == null);
-    if (!_formKey.currentState!.validate() || _imageMissing) return;
+    if (!_formKey.currentState!.validate() || _imageMissing || _dateInFuture) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -275,7 +278,11 @@ class _NewsFormState extends State<_NewsForm> {
                   borderRadius: BorderRadius.circular(8),
                   onTap: _pickPublishedAt,
                   child: InputDecorator(
-                    decoration: const InputDecoration(prefixIcon: Icon(Icons.calendar_today_outlined, size: 17)),
+                    decoration: InputDecoration(
+                      prefixIcon: const Icon(Icons.calendar_today_outlined, size: 17),
+                      errorText: _dateInFuture ? 'Datum objave ne može biti u budućnosti.' : null,
+                      errorMaxLines: 2,
+                    ),
                     child: Text('${Fmt.date(_publishedAt)} ${Fmt.time(_publishedAt)}'),
                   ),
                 ),

@@ -24,7 +24,7 @@ public interface INewsService
     Task<(Stream Stream, string MimeType)> OpenImageAsync(int id, CancellationToken ct = default);
 }
 
-/// <summary>Obavijesti akademije (D12, M10). Učenici vide samo objavljene obavijesti čiji je datum objave prošao.</summary>
+/// <summary>Obavijesti akademije. Učenici vide samo objavljene obavijesti čiji je datum objave prošao.</summary>
 public class NewsService : INewsService
 {
     private readonly IrteqiDbContext _context;
@@ -64,6 +64,7 @@ public class NewsService : INewsService
 
     public async Task<NewsResponse> InsertAsync(NewsUpsertRequest request, Stream image, string contentType, long length, CancellationToken ct = default)
     {
+        EnsureNotInFuture(request);
         var path = await ImageFileValidator.ValidateAndSaveAsync(_storage, image, contentType, length, "news", ct);
         var news = new News
         {
@@ -74,10 +75,7 @@ public class NewsService : INewsService
             ImagePath = path,
             AuthorId = _access.CurrentUserId,
         };
-        _context.News.Add(news);
-        await _context.SaveChangesAsync(ct);
-        if (news.IsPublished)
-            await NotifyStudentsAsync(news, ct);
+        await SaveAsync(news, notify: news.IsPublished, isNew: true, ct);
         return await GetByIdAsync(news.Id, ct);
     }
 
@@ -85,6 +83,7 @@ public class NewsService : INewsService
         CancellationToken ct = default)
     {
         var news = await _context.News.FindAsync([id], ct) ?? throw new NotFoundException("Obavijest ne postoji.");
+        EnsureNotInFuture(request);
         var wasPublished = news.IsPublished;
         string? oldPath = null;
         if (image is not null)
@@ -96,12 +95,9 @@ public class NewsService : INewsService
         news.Content = request.Content;
         news.PublishedAt = DateTime.SpecifyKind(request.PublishedAt!.Value.ToUniversalTime(), DateTimeKind.Utc);
         news.IsPublished = request.IsPublished;
-        await _context.SaveChangesAsync(ct);
-
+        await SaveAsync(news, notify: !wasPublished && news.IsPublished, isNew: false, ct);
         if (oldPath is not null)
             _storage.Delete(oldPath);
-        if (!wasPublished && news.IsPublished)
-            await NotifyStudentsAsync(news, ct);
         return await GetByIdAsync(id, ct);
     }
 
@@ -120,19 +116,32 @@ public class NewsService : INewsService
         return (_storage.OpenRead(path), ImageFileValidator.MimeTypeOf(path));
     }
 
-    /// <summary>Notifikacija svim učenicima kada je obavijest objavljena (ako joj je datum objave već nastupio).</summary>
-    private async Task NotifyStudentsAsync(News news, CancellationToken ct)
+    /// <summary>Učenici dobijaju notifikaciju čim je obavijest objavljena, pa objavljena obavijest ne može imati budući datum.</summary>
+    private static void EnsureNotInFuture(NewsUpsertRequest request)
     {
-        if (news.PublishedAt > DateTime.UtcNow)
-            return;
-        await _notifications.AddForRoleAsync(Roles.Student, "Nova obavijest", news.Title, NotificationType.News, ct: ct);
+        if (request.IsPublished && request.PublishedAt!.Value.ToUniversalTime() > DateTime.UtcNow)
+            throw new UserException("Datum objave ne može biti u budućnosti. Obavijest možete sačuvati kao skrivenu i objaviti kasnije.");
+    }
+
+    /// <summary>Obavijest i notifikacije svim učenicima (vode na tu obavijest) snimaju se zajedno.</summary>
+    private async Task SaveAsync(News news, bool notify, bool isNew, CancellationToken ct)
+    {
+        await using var transaction = await _context.Database.BeginTransactionAsync(ct);
+        if (isNew)
+            _context.News.Add(news);
         await _context.SaveChangesAsync(ct);
+        if (notify)
+        {
+            await _notifications.AddForRoleAsync(Roles.Student, "Nova obavijest", news.Title, NotificationType.News, AuditEntityType.News, news.Id, ct);
+            await _context.SaveChangesAsync(ct);
+        }
+        await transaction.CommitAsync(ct);
     }
 
     private IQueryable<News> Visible()
     {
         var query = _context.News.AsNoTracking();
-        if (_access.IsAdmin || _access.IsTeacher)
+        if (_access.IsAdmin)
             return query;
         var now = DateTime.UtcNow;
         return query.Where(x => x.IsPublished && x.PublishedAt <= now);

@@ -6,4 +6,6 @@ public class UserSearchObject : BaseSearchObject
     public string? Text { get; set; }
     public string? Role { get; set; }
     public bool? IsBlocked { get; set; }
+    /// <summary>false = deaktivirani korisnici.</summary>
+    public bool? IsActive { get; set; }
 }

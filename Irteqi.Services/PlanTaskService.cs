@@ -26,11 +26,14 @@ public interface IPlanTaskService
 }
 
 /// <summary>
-/// Zadaci u planu: Pending → Submitted (predaja, faza 4) → Completed / Returned; Pending / Returned → Cancelled.
+/// Zadaci u planu: Pending → Submitted (predaja) → Completed / Returned; Pending / Returned → Cancelled.
 /// Zadatak zadaje samo učitelj kojem je učenik trenutno dodijeljen.
 /// </summary>
 public class PlanTaskService : IPlanTaskService
 {
+    /// <summary>En-Nebe, prva sura tridesetog džuza.</summary>
+    private const int FirstSurahOfJuzAmma = 78;
+
     private static readonly PlanTaskStatus[] OpenStatuses = [PlanTaskStatus.Pending, PlanTaskStatus.Submitted, PlanTaskStatus.Returned];
 
     private readonly IrteqiDbContext _context;
@@ -38,15 +41,17 @@ public class PlanTaskService : IPlanTaskService
     private readonly IStatusChangeService _statusChange;
     private readonly INotificationService _notifications;
     private readonly IMessagePublisher _publisher;
+    private readonly AcademyClock _clock;
 
     public PlanTaskService(IrteqiDbContext context, IAccessService access, IStatusChangeService statusChange,
-        INotificationService notifications, IMessagePublisher publisher)
+        INotificationService notifications, IMessagePublisher publisher, AcademyClock clock)
     {
         _context = context;
         _access = access;
         _statusChange = statusChange;
         _notifications = notifications;
         _publisher = publisher;
+        _clock = clock;
     }
 
     private static Expression<Func<PlanTask, PlanTaskResponse>> ToResponse(DateOnly today) => x => new PlanTaskResponse
@@ -56,6 +61,7 @@ public class PlanTaskService : IPlanTaskService
         StudentId = x.Plan.StudentId,
         StudentName = x.Plan.Student.FirstName + " " + x.Plan.Student.LastName,
         StudentImagePath = x.Plan.Student.ImagePath,
+        TeacherName = x.Plan.Teacher.FirstName + " " + x.Plan.Teacher.LastName,
         Type = x.Type,
         SurahId = x.SurahId,
         SurahName = x.Surah.NameBosnian,
@@ -71,6 +77,8 @@ public class PlanTaskService : IPlanTaskService
         CompletedAt = x.CompletedAt,
         CancelReason = x.CancelReason,
         SubmissionCount = x.Submissions.Count,
+        LastSubmittedAt = x.Submissions.Max(s => (DateTime?)s.SubmittedAt),
+        LastGrade = x.Submissions.OrderByDescending(s => s.AttemptNo).Select(s => s.Review == null ? null : (int?)s.Review.Grade).FirstOrDefault(),
     };
 
     public async Task<PagedResult<PlanTaskResponse>> GetPagedAsync(PlanTaskSearchObject search, CancellationToken ct = default)
@@ -90,7 +98,8 @@ public class PlanTaskService : IPlanTaskService
         if (search.OnlyOverdue == true)
             query = query.Where(x => x.DueDate < today && (x.Status == PlanTaskStatus.Pending || x.Status == PlanTaskStatus.Returned));
 
-        return await query.OrderBy(x => x.DueDate).ThenBy(x => x.Id).Select(ToResponse(today)).ToPagedResultAsync(search, ct);
+        query = search.NewestFirst ? query.OrderByDescending(x => x.Id) : query.OrderBy(x => x.DueDate).ThenBy(x => x.Id);
+        return await query.Select(ToResponse(today)).ToPagedResultAsync(search, ct);
     }
 
     public async Task<PlanTaskResponse> GetByIdAsync(int id, CancellationToken ct = default) =>
@@ -192,22 +201,57 @@ public class PlanTaskService : IPlanTaskService
     public async Task<NextMaterialSuggestion?> SuggestNextMaterialAsync(int studentId, CancellationToken ct = default)
     {
         await _access.EnsureTeacherOfStudentAsync(studentId, ct);
-        var last = await _context.MemorizedSegments.AsNoTracking().Include(x => x.Surah)
+        var lastSurahId = await _context.MemorizedSegments
             .Where(x => x.StudentId == studentId)
             .OrderByDescending(x => x.MemorizedAt).ThenByDescending(x => x.Id)
+            .Select(x => (int?)x.SurahId)
             .FirstOrDefaultAsync(ct);
-        if (last is null || last.AyahTo >= last.Surah.AyahCount)
+        if (lastSurahId is null)
             return null;
-        return new NextMaterialSuggestion
+
+        // Dokle je učenik stigao u svakoj suri: naučeno gradivo i zadaci novog gradiva koji su već zadani.
+        var memorized = _context.MemorizedSegments.Where(x => x.StudentId == studentId).Select(x => new { x.SurahId, x.AyahTo });
+        var assigned = _context.PlanTasks
+            .Where(x => x.Plan.StudentId == studentId && !x.Plan.IsArchived && x.Type == TaskType.NewMaterial && OpenStatuses.Contains(x.Status))
+            .Select(x => new { x.SurahId, x.AyahTo });
+        var reached = await memorized.Concat(assigned)
+            .GroupBy(x => x.SurahId)
+            .Select(g => new { SurahId = g.Key, AyahTo = g.Max(x => x.AyahTo) })
+            .ToDictionaryAsync(x => x.SurahId, x => x.AyahTo, ct);
+        var surahs = await _context.Surahs.AsNoTracking()
+            .Select(x => new { x.Id, x.NameBosnian, x.AyahCount })
+            .ToDictionaryAsync(x => x.Id, ct);
+
+        foreach (var surahId in LearningOrder(lastSurahId.Value, surahs.Count))
         {
-            SurahId = last.SurahId,
-            SurahName = last.Surah.NameBosnian,
-            AyahFrom = last.AyahTo + 1,
-            AyahCount = last.Surah.AyahCount,
-        };
+            var surah = surahs[surahId];
+            var ayahTo = reached.GetValueOrDefault(surahId);
+            if (ayahTo >= surah.AyahCount)
+                continue;
+            return new NextMaterialSuggestion
+            {
+                SurahId = surah.Id,
+                SurahName = surah.NameBosnian,
+                AyahFrom = ayahTo + 1,
+                AyahCount = surah.AyahCount,
+            };
+        }
+        return null;
     }
 
-    private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
+    /// <summary>
+    /// Redoslijed učenja od zadnje naučene sure: Amme džuz se uči od kraja prema početku (En-Nas → En-Nebe),
+    /// a ostatak Kur'ana redom kao u Mushafu.
+    /// </summary>
+    private static IEnumerable<int> LearningOrder(int lastSurahId, int surahCount)
+    {
+        if (lastSurahId < FirstSurahOfJuzAmma)
+            return Enumerable.Range(lastSurahId, surahCount - lastSurahId + 1).Concat(Enumerable.Range(1, lastSurahId - 1));
+        return Enumerable.Range(FirstSurahOfJuzAmma, lastSurahId - FirstSurahOfJuzAmma + 1).Reverse()
+            .Concat(Enumerable.Range(1, surahCount));
+    }
+
+    private DateOnly Today => _clock.Today;
 
     private async Task<Surah> ValidateAsync(PlanTaskUpsertRequest request, int studentId, int? excludeTaskId, CancellationToken ct)
     {
@@ -218,13 +262,14 @@ public class PlanTaskService : IPlanTaskService
         if (request.Type == TaskType.Revision && request.MemorizedSegmentId.HasValue)
         {
             var segment = await _context.MemorizedSegments.AsNoTracking().FirstOrDefaultAsync(x => x.Id == request.MemorizedSegmentId, ct);
-            if (segment is null || segment.StudentId != studentId || segment.SurahId != request.SurahId)
-                throw new UserException("Odabrani naučeni dio ne pripada ovom učeniku ili ovoj suri.");
+            if (segment is null || segment.StudentId != studentId || segment.SurahId != request.SurahId ||
+                !SegmentValidator.Overlaps(segment.AyahFrom, segment.AyahTo, request.AyahFrom, request.AyahTo))
+                throw new UserException("Odabrani naučeni dio ne pripada ovom učeniku ili ovom rasponu ajeta.");
         }
 
         // Duplikat: otvoren zadatak istog tipa sa preklapajućim rasponom iste sure za istog učenika.
         var duplicate = await _context.PlanTasks.AnyAsync(x =>
-            x.Id != excludeTaskId && x.Plan.StudentId == studentId && x.Type == request.Type && x.SurahId == request.SurahId &&
+            x.Id != excludeTaskId && x.Plan.StudentId == studentId && !x.Plan.IsArchived && x.Type == request.Type && x.SurahId == request.SurahId &&
             OpenStatuses.Contains(x.Status) && x.AyahFrom <= request.AyahTo && request.AyahFrom <= x.AyahTo, ct);
         if (duplicate)
             throw new UserException("Učenik već ima otvoren zadatak istog tipa za preklapajući raspon ove sure.");

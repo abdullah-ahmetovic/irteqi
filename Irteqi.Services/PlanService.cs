@@ -7,6 +7,7 @@ using Irteqi.Model.Responses;
 using Irteqi.Model.SearchObjects;
 using Irteqi.Services.BaseServices;
 using Irteqi.Services.Database;
+using Irteqi.Services.Messaging;
 using Microsoft.EntityFrameworkCore;
 
 namespace Irteqi.Services;
@@ -15,7 +16,7 @@ public interface IPlanService
 {
     Task<PagedResult<PlanResponse>> GetPagedAsync(PlanSearchObject search, CancellationToken ct = default);
     Task<PlanResponse> GetByIdAsync(int id, CancellationToken ct = default);
-    /// <summary>Aktivni plan prijavljenog učenika (M3).</summary>
+    /// <summary>Aktivni plan prijavljenog učenika.</summary>
     Task<PlanResponse> GetMyActiveAsync(CancellationToken ct = default);
     Task<PlanResponse> InsertAsync(PlanInsertRequest request, CancellationToken ct = default);
     Task<PlanResponse> UpdateAsync(int id, PlanUpdateRequest request, CancellationToken ct = default);
@@ -26,11 +27,15 @@ public class PlanService : IPlanService
 {
     private readonly IrteqiDbContext _context;
     private readonly IAccessService _access;
+    private readonly IPlanArchiver _archiver;
+    private readonly IMessagePublisher _publisher;
 
-    public PlanService(IrteqiDbContext context, IAccessService access)
+    public PlanService(IrteqiDbContext context, IAccessService access, IPlanArchiver archiver, IMessagePublisher publisher)
     {
         _context = context;
         _access = access;
+        _archiver = archiver;
+        _publisher = publisher;
     }
 
     private static readonly Expression<Func<Plan, PlanResponse>> ToResponse = x => new PlanResponse
@@ -78,10 +83,14 @@ public class PlanService : IPlanService
         if (request.EndDate < request.StartDate)
             throw new UserException("Kraj plana ne može biti prije početka.");
 
+        // Predan zadatak se ne može otkazati (prijava 7.2), pa se prvo mora pregledati.
+        if (await _context.PlanTasks.AnyAsync(x => x.Plan.StudentId == request.StudentId && !x.Plan.IsArchived &&
+                x.Status == PlanTaskStatus.Submitted, ct))
+            throw new UserException("Učenik ima predaju koja čeka pregled. Pregledajte je, pa napravite novi plan.");
+
         // Arhiviranje starog i kreiranje novog plana su dva snimanja → jedna transakcija.
         await using var transaction = await _context.Database.BeginTransactionAsync(ct);
-        await _context.Plans.Where(x => x.StudentId == request.StudentId && !x.IsArchived)
-            .ExecuteUpdateAsync(s => s.SetProperty(x => x.IsArchived, true), ct);
+        var cancelledTasks = await _archiver.ArchiveActivePlanAsync(request.StudentId, "Napravljen je novi plan.", ct);
 
         var plan = new Plan
         {
@@ -96,6 +105,9 @@ public class PlanService : IPlanService
         _context.Plans.Add(plan);
         await _context.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
+
+        foreach (var message in cancelledTasks)
+            await _publisher.PublishAsync(message, ct);
         return await GetByIdAsync(plan.Id, ct);
     }
 

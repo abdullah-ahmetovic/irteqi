@@ -29,13 +29,15 @@ public interface INotificationService
 
     Task<PagedResult<NotificationResponse>> GetMineAsync(NotificationSearchObject search, CancellationToken ct = default);
     Task<int> CountUnreadAsync(CancellationToken ct = default);
-    Task<int> CountUnreadForUserAsync(int userId, CancellationToken ct = default);
+    /// <summary>Broj nepročitanih po korisniku, jednim upitom (za slanje preko SignalR-a).</summary>
+    Task<Dictionary<int, int>> CountUnreadForUsersAsync(IReadOnlyCollection<int> userIds, CancellationToken ct = default);
     Task MarkReadAsync(int id, CancellationToken ct = default);
     Task MarkAllReadAsync(CancellationToken ct = default);
 }
 
 public class NotificationService : INotificationService
 {
+    private const int MaxBodyLength = 500;
     private readonly IrteqiDbContext _context;
     private readonly ICurrentUserService _currentUser;
     private readonly NotificationOutbox _outbox;
@@ -54,7 +56,8 @@ public class NotificationService : INotificationService
         {
             UserId = userId,
             Title = title,
-            Body = body,
+            // Razlog (do 500 znakova) uz dodatni tekst može preći širinu kolone; cijeli razlog je u detaljima zapisa.
+            Body = body.Length <= MaxBodyLength ? body : body[..(MaxBodyLength - 1)] + "…",
             Type = type,
             CreatedAt = DateTime.UtcNow,
             LinkEntityType = linkType,
@@ -84,10 +87,14 @@ public class NotificationService : INotificationService
             .ToPagedResultAsync(search, ct);
     }
 
-    public Task<int> CountUnreadAsync(CancellationToken ct = default) => CountUnreadForUserAsync(_currentUser.UserId, ct);
+    public Task<int> CountUnreadAsync(CancellationToken ct = default) =>
+        _context.Notifications.CountAsync(x => x.UserId == _currentUser.UserId && !x.IsRead, ct);
 
-    public Task<int> CountUnreadForUserAsync(int userId, CancellationToken ct = default) =>
-        _context.Notifications.CountAsync(x => x.UserId == userId && !x.IsRead, ct);
+    public Task<Dictionary<int, int>> CountUnreadForUsersAsync(IReadOnlyCollection<int> userIds, CancellationToken ct = default) =>
+        _context.Notifications.Where(x => userIds.Contains(x.UserId) && !x.IsRead)
+            .GroupBy(x => x.UserId)
+            .Select(g => new { UserId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.UserId, x => x.Count, ct);
 
     public async Task MarkReadAsync(int id, CancellationToken ct = default)
     {

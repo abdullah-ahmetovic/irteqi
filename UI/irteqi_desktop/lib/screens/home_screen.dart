@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../models/appointment.dart';
+import '../models/enums.dart';
 import '../models/statistics.dart';
 import '../models/submission.dart';
 import '../models/user.dart';
@@ -15,6 +16,7 @@ import '../widgets/bar_chart_view.dart';
 import '../widgets/common.dart';
 import '../widgets/master_screen.dart';
 import 'appointments_screen.dart';
+import 'students_screen.dart';
 import 'submission_review_screen.dart';
 
 /// Početni ekran zavisi od uloge prijavljenog korisnika.
@@ -26,7 +28,7 @@ class HomeScreen extends StatelessWidget {
       context.read<AuthProvider>().isAdmin ? const _AdminHome() : const _TeacherHome();
 }
 
-/// D1 — šta danas čeka učitelja.
+/// Šta danas čeka učitelja.
 class _TeacherHome extends StatefulWidget {
   const _TeacherHome();
 
@@ -61,10 +63,9 @@ class _TeacherHomeState extends State<_TeacherHome> {
     return (
       context.read<DashboardProvider>().teacher(),
       context.read<SubmissionProvider>().get(filter: {'onlyPending': true}, pageSize: 5).then((r) => r.items),
-      _appointments.getAll(filter: {
-        'from': Fmt.apiDate(today),
-        'to': Fmt.apiDate(today),
-      }),
+      _appointments
+          .getAll(filter: {'from': Fmt.apiDate(today), 'to': Fmt.apiDate(today)})
+          .then((all) => all.where((a) => a.status != AppointmentStatus.rejected && a.status != AppointmentStatus.cancelled).toList()),
     ).wait;
   }
 
@@ -109,7 +110,7 @@ class _TeacherHomeState extends State<_TeacherHome> {
                   label: '${Fmt.plural(stats.overdueTasks, 'zadatak', 'zadatka', 'zadataka')} sa isteklim rokom',
                   color: AppColors.danger,
                   background: AppColors.danger50,
-                  onTap: () => openSection(context, AppSection.students),
+                  onTap: () => openScreen(context, const StudentsScreen(onlyOverdue: true)),
                 ),
               ]),
               const SizedBox(height: 18),
@@ -122,7 +123,7 @@ class _TeacherHomeState extends State<_TeacherHome> {
                 ],
               ),
               const SizedBox(height: 18),
-              _activityCard(stats.last14Days),
+              _activityCard(stats),
             ],
           );
         },
@@ -158,7 +159,7 @@ class _TeacherHomeState extends State<_TeacherHome> {
                               child: Text('${Fmt.shortDate(s.submittedAt)} ${Fmt.time(s.submittedAt)}\n${s.attemptNo}. pokušaj',
                                   style: const TextStyle(fontSize: 12.5, color: AppColors.muted)),
                             ),
-                            SizedBox(width: 60, child: s.isLate ? const StatusBadge.late('kasni') : null),
+                            SizedBox(width: 72, child: s.isLate ? const Align(child: StatusBadge.late('kasni')) : null),
                             ActionButton(label: 'Pregledaj', small: true, onPressed: () => _review(s)),
                           ],
                         ),
@@ -209,13 +210,13 @@ class _TeacherHomeState extends State<_TeacherHome> {
               ),
       );
 
-  Widget _activityCard(List<DailyActivity> days) {
-    final total = days.fold(0, (sum, d) => sum + d.submissions);
+  Widget _activityCard(TeacherDashboard stats) {
+    final total = stats.last14Days.fold(0, (sum, d) => sum + d.submissions);
     return AppCard(
       title: 'Predaje po danima',
-      subtitle: 'zadnjih 14 dana · ukupno $total · zlatni broj je prosječna ocjena dana',
+      subtitle: 'zadnjih 14 dana · ukupno $total · prosječna ocjena ${Fmt.decimal(stats.averageGrade)} · zlatni broj je prosjek tog dana',
       child: BarChartView([
-        for (final d in days)
+        for (final d in stats.last14Days)
           BarItem(
             label: Fmt.shortDate(d.date),
             value: d.submissions,
@@ -228,7 +229,7 @@ class _TeacherHomeState extends State<_TeacherHome> {
   }
 }
 
-/// D8 — stanje akademije.
+/// Stanje akademije.
 class _AdminHome extends StatefulWidget {
   const _AdminHome();
 

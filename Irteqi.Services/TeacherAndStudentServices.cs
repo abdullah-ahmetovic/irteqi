@@ -59,18 +59,20 @@ public class StudentService : IStudentService
 
     private readonly IrteqiDbContext _context;
     private readonly IAccessService _access;
+    private readonly AcademyClock _clock;
 
-    public StudentService(IrteqiDbContext context, IAccessService access)
+    public StudentService(IrteqiDbContext context, IAccessService access, AcademyClock clock)
     {
         _context = context;
         _access = access;
+        _clock = clock;
     }
 
     public async Task<PagedResult<StudentOverviewResponse>> GetPagedAsync(StudentSearchObject search, CancellationToken ct = default)
     {
         var query = BuildQuery();
         if (!string.IsNullOrWhiteSpace(search.Text))
-            query = query.Where(x => x.FullName.Contains(search.Text));
+            query = query.Where(x => x.FullName.Contains(search.Text) || x.Username.Contains(search.Text));
         if (search.LevelId.HasValue)
             query = query.Where(x => x.LevelId == search.LevelId);
         if (search.InactiveOver7Days == true)
@@ -97,7 +99,7 @@ public class StudentService : IStudentService
     /// </summary>
     private IQueryable<StudentOverviewResponse> BuildQuery(int? onlyStudentId = null)
     {
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var today = _clock.Today;
         var since30 = DateTime.UtcNow.AddDays(-30);
 
         var enrollments = _context.EnrollmentRequests.AsNoTracking().Where(e => e.Status == EnrollmentStatus.Confirmed);
@@ -110,6 +112,7 @@ public class StudentService : IStudentService
         {
             Id = e.StudentId,
             FullName = e.Student.FirstName + " " + e.Student.LastName,
+            Username = e.Student.Username,
             ImagePath = e.Student.ImagePath,
             LevelId = e.Student.StudentProfile!.LevelId,
             LevelName = e.Student.StudentProfile.Level.Name,

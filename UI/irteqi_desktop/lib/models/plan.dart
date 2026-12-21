@@ -10,6 +10,7 @@ class Plan {
     required this.startDate,
     required this.endDate,
     this.note,
+    required this.isArchived,
     required this.taskCount,
     required this.completedTaskCount,
   });
@@ -18,6 +19,7 @@ class Plan {
   final String studentName, title;
   final DateTime startDate, endDate;
   final String? note;
+  final bool isArchived;
 
   factory Plan.fromJson(Map<String, dynamic> json) => Plan(
         id: json['id'],
@@ -27,6 +29,7 @@ class Plan {
         startDate: parseDate(json['startDate']),
         endDate: parseDate(json['endDate']),
         note: json['note'],
+        isArchived: json['isArchived'],
         taskCount: json['taskCount'],
         completedTaskCount: json['completedTaskCount'],
       );

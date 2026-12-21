@@ -59,7 +59,7 @@ Za svaki faktor čiji doprinos (težina · faktor) iznosi **najmanje 0,08** doda
 | Faktor | Rečenica |
 |---|---|
 | zakašnjenje | „Prošlo je 12 dana od posljednjeg ponavljanja (preporučeni razmak: 7 dana).“ ili, bez ponavljanja, „Još nema evidentiranih ponavljanja za ovaj dio.“ |
-| greške | „4 greške u posljednje 3 predaje (najčešće: Hareket).“ |
+| greške | „4 greške u posljednje 3 predaje (najčešće: hareket).“ |
 | slaba ocjena | „Posljednja ocjena učitelja: 3/5.“ ili, bez ocjene, „Još nema ocjene učitelja za ovaj dio.“ |
 
 ## 5. SM-2: razmak do sljedećeg ponavljanja
@@ -97,7 +97,5 @@ Učitelj je odobrio zadatak ocjenom 3 i označio 4 greške (3× Tedžvid, 1× Iz
 - slaba ocjena = (5 − 3) / 4 = 0,5 → 0,20 · 0,5 = 0,10
 - **prioritet = 0,38** (≥ 0,35, pa je segment preporučen)
 
-Objašnjenje: „4 greške u posljednje 3 predaje (najčešće: Tedžvid).“ i „Posljednja ocjena učitelja: 3/5.“
+Objašnjenje: „4 greške u posljednjoj predaji (najčešće: tedžvid).“ i „Posljednja ocjena učitelja: 3/5.“
 SM-2: razmak 1 dan, EF 2,36, sljedeće ponavljanje sutra.
-
-Ovaj primjer je i automatski test (`test_phase4.py`, provjere „SM-2“ i „ponovljeni segment sa greškama“).

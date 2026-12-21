@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../models/enums.dart';
 import '../models/student.dart';
+import '../providers/auth_provider.dart';
 import '../providers/process_providers.dart';
 import '../providers/reference_providers.dart';
 import '../utils/app_theme.dart';
@@ -15,9 +16,12 @@ import '../widgets/master_screen.dart';
 import '../widgets/paged_table.dart';
 import 'student_profile_screen.dart';
 
-/// D2 — učenici prijavljenog učitelja.
+/// Učenici prijavljenog učitelja.
 class StudentsScreen extends StatefulWidget {
-  const StudentsScreen({super.key});
+  const StudentsScreen({super.key, this.onlyOverdue = false});
+
+  /// Početna otvara samo učenike sa isteklim rokom.
+  final bool onlyOverdue;
 
   @override
   State<StudentsScreen> createState() => _StudentsScreenState();
@@ -28,19 +32,25 @@ class _StudentsScreenState extends State<StudentsScreen> {
   String _text = '';
   int? _levelId;
   bool _inactive = false;
-  bool _overdue = false;
-  int? _total;
+  late bool _overdue = widget.onlyOverdue;
+
+  /// Broj aktivnih učenika bez obzira na filtere.
+  int? _activeCount;
 
   @override
   void initState() {
     super.initState();
-    _loadLevels();
+    _loadHeader();
   }
 
-  Future<void> _loadLevels() async {
+  Future<void> _loadHeader() async {
     try {
-      final levels = await context.read<LevelProvider>().getAll();
-      if (mounted) setState(() => _levels = {for (final l in levels) l.id: l.name});
+      final (levels, students) = await (context.read<LevelProvider>().getAll(), context.read<StudentProvider>().get(pageSize: 1)).wait;
+      if (!mounted) return;
+      setState(() {
+        _levels = {for (final l in levels) l.id: l.name};
+        _activeCount = students.count;
+      });
     } catch (e) {
       if (mounted) showError(context, e);
     }
@@ -51,10 +61,14 @@ class _StudentsScreenState extends State<StudentsScreen> {
   @override
   Widget build(BuildContext context) {
     final provider = context.read<StudentProvider>();
+    final capacity = context.read<AuthProvider>().user?.teacherProfile?.maxStudents;
     return MasterScreen(
       section: AppSection.students,
       title: 'Moji učenici',
-      subtitle: _total == null ? null : '$_total ${Fmt.plural(_total!, 'učenik', 'učenika', 'učenika')}',
+      subtitle: _activeCount == null
+          ? null
+          : '$_activeCount ${Fmt.plural(_activeCount!, 'aktivan učenik', 'aktivna učenika', 'aktivnih učenika')}'
+              '${capacity == null ? '' : ' · kapacitet $capacity'}',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -63,7 +77,7 @@ class _StudentsScreenState extends State<StudentsScreen> {
             runSpacing: 10,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              SearchBox(hint: 'Pretraži po imenu...', onChanged: (v) => setState(() => _text = v)),
+              SearchBox(hint: 'Pretraži po imenu ili korisničkom imenu...', width: 330, onChanged: (v) => setState(() => _text = v)),
               FilterDropdown<int>(label: 'Nivo', value: _levelId, options: _levels, onChanged: (v) => setState(() => _levelId = v)),
               _check('Neaktivni duže od 7 dana', _inactive, (v) => setState(() => _inactive = v)),
               _check('Ima zadatke sa isteklim rokom', _overdue, (v) => setState(() => _overdue = v)),
@@ -72,24 +86,20 @@ class _StudentsScreenState extends State<StudentsScreen> {
           const SizedBox(height: 14),
           PagedTable<StudentOverview>(
             filter: (_text, _levelId, _inactive, _overdue),
-            load: (page, size) async {
-              final result = await provider.get(
-                filter: {
-                  'text': _text,
-                  'levelId': _levelId,
-                  'inactiveOver7Days': _inactive ? true : null,
-                  'hasOverdueTasks': _overdue ? true : null,
-                },
-                page: page,
-                pageSize: size,
-              );
-              if (mounted) setState(() => _total = result.count);
-              return result;
-            },
+            load: (page, size) => provider.get(
+              filter: {
+                'text': _text,
+                'levelId': _levelId,
+                'inactiveOver7Days': _inactive ? true : null,
+                'hasOverdueTasks': _overdue ? true : null,
+              },
+              page: page,
+              pageSize: size,
+            ),
             onRowTap: _open,
             emptyText: 'Nema učenika za odabrane filtere.',
             columns: [
-              TableColumnDef('Učenik', (s) => UserCell(userId: s.id, name: s.fullName, imagePath: s.imagePath), flex: 5),
+              TableColumnDef('Učenik', (s) => UserCell(userId: s.id, name: s.fullName, imagePath: s.imagePath, subtitle: '@${s.username}'), flex: 5),
               TableColumnDef('Nivo', (s) => StatusBadge(s.levelName, StatusColors.neutral), flex: 3),
               TableColumnDef(
                 'Naučeno',

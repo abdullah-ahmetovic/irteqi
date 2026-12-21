@@ -76,8 +76,6 @@ class _ProfileDialogState extends State<ProfileDialog> {
       _error = null;
     });
     try {
-      // Prvo lozinka: ako stara nije tačna, ništa se ne mijenja.
-      if (_changePassword) await _auth.changePassword(_oldPassword.text, _newPassword.text, _confirm.text);
       await _auth.updateProfile({
         'firstName': _firstName.text.trim(),
         'lastName': _lastName.text.trim(),
@@ -85,6 +83,8 @@ class _ProfileDialogState extends State<ProfileDialog> {
         'phone': _phone.text.trim().isEmpty ? null : _phone.text.trim(),
         'cityId': _cityId,
       });
+      // Lozinka na kraju: ako stara nije tačna, dovoljno je ispraviti je i ponovo spremiti.
+      if (_changePassword) await _auth.changePassword(_oldPassword.text, _newPassword.text, _confirm.text);
       if (!mounted) return;
       showSuccess(context, 'Profil je sačuvan.');
       Navigator.pop(context);

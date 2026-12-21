@@ -73,6 +73,7 @@ public class SubmissionService : ISubmissionService
         SurahName = x.PlanTask.Surah.NameBosnian,
         AyahFrom = x.PlanTask.AyahFrom,
         AyahTo = x.PlanTask.AyahTo,
+        DueDate = x.PlanTask.DueDate,
         Review = x.Review == null ? null : new ReviewResponse
         {
             Id = x.Review.Id,
@@ -80,7 +81,9 @@ public class SubmissionService : ISubmissionService
             Outcome = x.Review.Outcome,
             Comment = x.Review.Comment,
             ReviewedAt = x.Review.ReviewedAt,
+            TeacherId = x.Review.TeacherId,
             TeacherName = x.Review.Teacher.FirstName + " " + x.Review.Teacher.LastName,
+            TeacherImagePath = x.Review.Teacher.ImagePath,
             Mistakes = x.Review.Mistakes.OrderBy(m => m.Ayah.NumberInSurah).ThenBy(m => m.WordIndex).Select(m => new MistakeResponse
             {
                 Id = m.Id,
@@ -162,12 +165,13 @@ public class SubmissionService : ISubmissionService
 
         buffer.Position = 0;
         var path = await _storage.SaveAsync(buffer, "audio", extension, ct);
+        Submission submission;
         try
         {
             await using var transaction = await _context.Database.BeginTransactionAsync(ct);
             var attempt = await _context.Submissions.CountAsync(x => x.PlanTaskId == task.Id, ct) + 1;
             var now = DateTime.UtcNow;
-            var submission = new Submission
+            submission = new Submission
             {
                 PlanTaskId = task.Id,
                 AttemptNo = attempt,
@@ -178,7 +182,7 @@ public class SubmissionService : ISubmissionService
                 StudentNote = request.StudentNote,
                 SubmittedAt = now,
                 // Rok je informativan: zakašnjela predaja je dozvoljena, ali se označava.
-                IsLate = DateOnly.FromDateTime(now) > task.DueDate,
+                IsLate = _clock.DateOf(now) > task.DueDate,
             };
             _context.Submissions.Add(submission);
 
@@ -190,7 +194,6 @@ public class SubmissionService : ISubmissionService
 
             await _context.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
-            return await GetByIdAsync(submission.Id, ct);
         }
         catch
         {
@@ -198,6 +201,7 @@ public class SubmissionService : ISubmissionService
             _storage.Delete(path);
             throw;
         }
+        return await GetByIdAsync(submission.Id, ct);
     }
 
     public async Task<(Stream Stream, string MimeType)> OpenAudioAsync(int id, CancellationToken ct = default)

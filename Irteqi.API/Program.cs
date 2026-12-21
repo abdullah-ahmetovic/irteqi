@@ -4,6 +4,8 @@ using System.Text.Json.Serialization;
 using Irteqi.API.Auth;
 using Irteqi.API.Filters;
 using Irteqi.API.Hubs;
+using Irteqi.Model;
+using Irteqi.Model.Messages;
 using Irteqi.Services;
 using Irteqi.Services.Database;
 using Irteqi.Services.Database.Seed;
@@ -25,12 +27,11 @@ DotNetEnv.Env.NoClobber().TraversePath().Load();
 
 var builder = WebApplication.CreateBuilder(args);
 
-static string Env(string name) => Environment.GetEnvironmentVariable(name)
-    ?? throw new InvalidOperationException($"U .env fajlu nedostaje {name}.");
 // Connection string se sastavlja iz dijelova (SQL_HOST, SQL_PORT, SQL_DATABASE, SQL_USER, SQL_PASSWORD).
 // Ako je postavljen SQL_CONNECTION (npr. LocalDB za brzo testiranje bez Dockera), on ima prednost.
 var connectionString = Environment.GetEnvironmentVariable("SQL_CONNECTION") ??
-    $"Server={Env("SQL_HOST")},{Env("SQL_PORT")};Database={Env("SQL_DATABASE")};User Id={Env("SQL_USER")};Password={Env("SQL_PASSWORD")};TrustServerCertificate=True";
+    $"Server={EnvironmentSettings.Required("SQL_HOST")},{EnvironmentSettings.Required("SQL_PORT")};Database={EnvironmentSettings.Required("SQL_DATABASE")};" +
+    $"User Id={EnvironmentSettings.Required("SQL_USER")};Password={EnvironmentSettings.Required("SQL_PASSWORD")};TrustServerCertificate=True";
 var jwt = JwtSettings.FromEnvironment();
 
 builder.Services.AddDbContext<IrteqiDbContext>(o => o.UseSqlServer(connectionString));
@@ -44,7 +45,6 @@ builder.Services.AddSingleton(RabbitMqSettings.FromEnvironment());
 builder.Services.AddSingleton<IMessagePublisher, RabbitMqPublisher>();
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<IUserService, UserService>();
-builder.Services.AddScoped<IRoleService, RoleService>();
 builder.Services.AddScoped<ICountryService, CountryService>();
 builder.Services.AddScoped<ICityService, CityService>();
 builder.Services.AddScoped<ILevelService, LevelService>();
@@ -61,6 +61,7 @@ builder.Services.AddScoped<INotificationService, NotificationService>();
 builder.Services.AddScoped<IEnrollmentService, EnrollmentService>();
 builder.Services.AddScoped<ITeacherService, TeacherService>();
 builder.Services.AddScoped<IStudentService, StudentService>();
+builder.Services.AddScoped<IPlanArchiver, PlanArchiver>();
 builder.Services.AddScoped<IPlanService, PlanService>();
 builder.Services.AddScoped<IPlanTaskService, PlanTaskService>();
 builder.Services.AddScoped<IMemorizedSegmentService, MemorizedSegmentService>();
@@ -73,8 +74,8 @@ builder.Services.AddScoped<IReportService, ReportService>();
 // QuestPDF je besplatan za studentske i nekomercijalne projekte (Community licenca).
 QuestPDF.Settings.License = QuestPDF.Infrastructure.LicenseType.Community;
 builder.Services.AddMemoryCache();
-builder.Services.AddSingleton<IFileStorage>(new FileStorage(Environment.GetEnvironmentVariable("STORAGE_PATH") ?? "storage"));
-builder.Services.AddSingleton(new AcademyClock(Environment.GetEnvironmentVariable("ACADEMY_TIMEZONE") ?? "Europe/Sarajevo"));
+builder.Services.AddSingleton<IFileStorage>(new FileStorage(EnvironmentSettings.Required("STORAGE_PATH")));
+builder.Services.AddSingleton(new AcademyClock(EnvironmentSettings.Required("ACADEMY_TIMEZONE")));
 builder.Services.AddSingleton(jwt);
 builder.Services.AddSingleton<JwtTokenService>();
 
@@ -96,7 +97,6 @@ builder.Services
         };
         o.Events = new JwtBearerEvents
         {
-            // Potpis je ispravan — još provjeriti da token nije opozvan (odjava) i da korisnik nije blokiran.
             // SignalR (WebSocket) ne može slati zaglavlje Authorization, pa token dolazi u query stringu.
             OnMessageReceived = context =>
             {
@@ -105,6 +105,7 @@ builder.Services
                     context.Token = token;
                 return Task.CompletedTask;
             },
+            // Potpis je ispravan — još provjeriti da token nije opozvan (odjava) i da korisnik nije blokiran.
             OnTokenValidated = async context =>
             {
                 var jti = context.Principal?.FindFirstValue(JwtRegisteredClaimNames.Jti);
@@ -150,7 +151,7 @@ using (var scope = app.Services.CreateScope())
     var db = scope.ServiceProvider.GetRequiredService<IrteqiDbContext>();
     await db.Database.MigrateAsync();
     await QuranSeeder.SeedAsync(db);
-    await new TestDataSeeder(db, scope.ServiceProvider.GetRequiredService<IPasswordHasher<User>>(),
+    await new InitialDataSeeder(db, scope.ServiceProvider.GetRequiredService<IPasswordHasher<User>>(),
         scope.ServiceProvider.GetRequiredService<IFileStorage>(), scope.ServiceProvider.GetRequiredService<AcademyClock>()).SeedAsync();
 }
 

@@ -17,7 +17,6 @@ import '../widgets/master_screen.dart';
 import 'academy_screen.dart';
 import 'enrollment_form_screen.dart';
 import 'home_screen.dart';
-import 'profile_screen.dart';
 
 /// Prvi ekran poslije prijave: upisan učenik vidi početnu, a ostali stanje svog zahtjeva za upis.
 class StartScreen extends StatefulWidget {
@@ -89,7 +88,7 @@ class _StartScreenState extends State<StartScreen> {
   }
 }
 
-/// Stanje zahtjeva: nije poslan, na čekanju, odbijen (sa razlogom), povučen ili je članstvo završeno.
+/// Stanje zahtjeva: nije poslan, na čekanju, odbijen (sa razlogom), otkazan ili je članstvo završeno.
 class _EnrollmentStatus extends StatelessWidget {
   const _EnrollmentStatus(this.enrollment);
   final Enrollment? enrollment;
@@ -158,15 +157,6 @@ class _EnrollmentStatus extends StatelessWidget {
               leading: IconBox(Icons.menu_book_outlined),
               title: 'O akademiji',
               subtitle: 'Program, termini i učitelji',
-              trailing: [Icon(Icons.chevron_right, color: AppColors.faint)],
-            ),
-          ),
-          AppCard(
-            onTap: () => openDetails<void>(context, const ProfileScreen(isDetails: true)),
-            child: const ListRow(
-              leading: IconBox(Icons.person_outline),
-              title: 'Profil',
-              subtitle: 'Podaci, lozinka i odjava',
               trailing: [Icon(Icons.chevron_right, color: AppColors.faint)],
             ),
           ),

@@ -12,6 +12,7 @@ import '../screens/profile_screen.dart';
 import '../screens/progress_screen.dart';
 import '../screens/submission_result_screen.dart';
 import '../screens/task_details_screen.dart';
+import '../widgets/dialogs.dart';
 
 /// Stavke donjeg menija i ekrani na koje vode.
 enum AppSection {
@@ -25,12 +26,16 @@ enum AppSection {
   final String label;
   final IconData icon;
   final Widget screen;
+
+  static const lockedMessage = 'Plan i termini su dostupni kad administrator odobri vaš upis.';
+
+  bool get needsEnrollment => this == plan || this == appointments;
 }
 
 /// Otvara stavku menija. Početna je uvijek na dnu, pa dugme „nazad“ na telefonu vraća na nju.
-void openSection(BuildContext context, AppSection section) {
+void openSection(BuildContext context, AppSection section, [Widget? screen]) {
   final navigator = Navigator.of(context)..popUntil((route) => route.isFirst);
-  if (section != AppSection.home) navigator.push(_instantRoute(section.screen));
+  if (section != AppSection.home) navigator.push(_instantRoute(screen ?? section.screen));
 }
 
 /// Između stavki menija nema animacije, kao kod kartica.
@@ -47,7 +52,11 @@ Future<T?> openDetails<T>(BuildContext context, Widget screen) =>
 /// Otvara zapis na koji se notifikacija odnosi.
 Future<void> openNotificationLink(BuildContext context, AppNotification notification) async {
   final id = notification.linkId;
+  final isEnrolled = context.read<EnrollmentProvider>().isEnrolled;
   switch (notification.linkType) {
+    // Bivši učenik ima stare notifikacije, ali plan i termini mu više nisu dostupni.
+    case LinkEntityType.task || LinkEntityType.appointment when !isEnrolled:
+      showInfo(context, AppSection.lockedMessage);
     // Ocijenjena predaja vodi pravo na rezultat, a ostale notifikacije o zadatku na zadatak.
     case LinkEntityType.task when notification.type == NotificationType.submission:
       final latest = await context.read<SubmissionProvider>().get(filter: {'planTaskId': id}, pageSize: 1);
@@ -57,11 +66,13 @@ Future<void> openNotificationLink(BuildContext context, AppNotification notifica
     case LinkEntityType.task:
       await openDetails<void>(context, TaskDetailsScreen(taskId: id!));
     case LinkEntityType.appointment:
-      openSection(context, AppSection.appointments);
+      final appointment = await context.read<AppointmentProvider>().getById(id!);
+      if (!context.mounted) return;
+      openSection(context, AppSection.appointments, AppointmentsScreen(showPast: appointment.endAt.isBefore(DateTime.now())));
     case LinkEntityType.enrollment:
       openSection(context, AppSection.home);
-    case null when notification.type == NotificationType.news:
-      await openDetails<void>(context, const NewsScreen());
+    case LinkEntityType.news:
+      await openDetails<void>(context, NewsDetailsScreen(newsId: id!));
     case null:
       break;
   }

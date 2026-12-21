@@ -49,8 +49,10 @@ Route<T> appRoute<T>(Widget screen) => PageRouteBuilder<T>(
     );
 
 /// Otvara stavku menija; prethodni ekrani se zatvaraju.
-void openSection(BuildContext context, AppSection section) =>
-    Navigator.of(context).pushAndRemoveUntil(appRoute(section.screen), (_) => false);
+void openSection(BuildContext context, AppSection section) => openScreen(context, section.screen);
+
+/// Isto kao stavka menija, ali sa zadanim filterom ili otvorenim zapisom.
+void openScreen(BuildContext context, Widget screen) => Navigator.of(context).pushAndRemoveUntil(appRoute(screen), (_) => false);
 
 /// Otvara detalje preko trenutnog ekrana („Nazad“ vraća na njega).
 Future<T?> openDetails<T>(BuildContext context, Widget screen) => Navigator.of(context).push(appRoute<T>(screen));
@@ -60,12 +62,14 @@ Future<void> openNotificationLink(BuildContext context, AppNotification notifica
   final auth = context.read<AuthProvider>();
   final submissions = context.read<SubmissionProvider>();
   final enrollments = context.read<EnrollmentProvider>();
+  final appointments = context.read<AppointmentProvider>();
   final id = notification.linkId;
   if (id == null) return;
   try {
     switch (notification.linkType) {
       case LinkEntityType.enrollment when auth.isAdmin:
-        openSection(context, AppSection.enrollments);
+        final enrollment = await enrollments.getById(id);
+        if (context.mounted) openScreen(context, EnrollmentsScreen(selected: enrollment));
       case LinkEntityType.enrollment:
         final enrollment = await enrollments.getById(id);
         if (context.mounted) await openDetails(context, StudentProfileScreen(studentId: enrollment.studentId));
@@ -75,8 +79,9 @@ Future<void> openNotificationLink(BuildContext context, AppNotification notifica
           await openDetails(context, SubmissionReviewScreen(submissionId: latest.items.first.id));
         }
       case LinkEntityType.appointment:
-        openSection(context, AppSection.appointments);
-      case null:
+        final appointment = await appointments.getById(id);
+        if (context.mounted) openScreen(context, AppointmentsScreen(selected: appointment));
+      case LinkEntityType.news || null:
         break;
     }
   } catch (e) {

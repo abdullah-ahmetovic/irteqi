@@ -17,14 +17,52 @@ import 'new_appointment_screen.dart';
 
 /// Termini učenika: nadolazeći i prošli, otkazivanje i dugme za novi termin.
 class AppointmentsScreen extends StatefulWidget {
-  const AppointmentsScreen({super.key});
+  const AppointmentsScreen({super.key, this.showPast = false});
+
+  /// Otvara karticu „Prošli“ (notifikacija o terminu koji je prošao).
+  final bool showPast;
 
   @override
   State<AppointmentsScreen> createState() => _AppointmentsScreenState();
 }
 
 class _AppointmentsScreenState extends State<AppointmentsScreen> {
-  late final Future<List<ScheduleSlot>> _schedule = context.read<ScheduleSlotProvider>().getAll();
+  /// Najviše zakazanih termina unaprijed (isto pravilo provjerava i API).
+  static const _maxActive = 2;
+
+  late final _appointments = context.read<AppointmentProvider>();
+  late final _changes = Listenable.merge([_appointments, context.read<NotificationProvider>()]);
+  late Future<(List<ScheduleSlot>, int)> _booking = _loadBooking();
+
+  @override
+  void initState() {
+    super.initState();
+    _changes.addListener(_refresh);
+  }
+
+  @override
+  void dispose() {
+    _changes.removeListener(_refresh);
+    super.dispose();
+  }
+
+  void _refresh() => setState(() => _booking = _loadBooking());
+
+  /// Raspored akademije i broj termina koje učenik već ima zakazane.
+  Future<(List<ScheduleSlot>, int)> _loadBooking() async {
+    final schedule = context.read<ScheduleSlotProvider>().getAll();
+    final upcoming = _appointments.getAll(filter: {'upcoming': true});
+    await Future.wait([schedule, upcoming]);
+    return (await schedule, (await upcoming).where((a) => a.isActive && a.startAt.isAfter(DateTime.now())).length);
+  }
+
+  String? _blockedReason(AsyncSnapshot<(List<ScheduleSlot>, int)> snapshot) => switch (snapshot) {
+        AsyncSnapshot(hasError: true, :final error) => error.toString(),
+        AsyncSnapshot(data: ([], _)) => 'Raspored termina još nije objavljen.',
+        AsyncSnapshot(data: (_, >= _maxActive)) =>
+          'Već imate $_maxActive zakazana termina. Novi možete zakazati kad jedan prođe ili ga otkažete.',
+        _ => null,
+      };
 
   @override
   Widget build(BuildContext context) {
@@ -33,6 +71,7 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> {
       title: 'Termini',
       child: DefaultTabController(
         length: 2,
+        initialIndex: widget.showPast ? 1 : 0,
         child: Column(
           children: [
             const Material(color: Colors.white, child: TabBar(tabs: [Tab(text: 'Nadolazeći'), Tab(text: 'Prošli')])),
@@ -47,17 +86,13 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> {
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
               child: FutureBuilder(
-                future: _schedule,
+                future: _booking,
                 builder: (context, snapshot) => WideButton(
                   label: 'Zakaži termin',
                   icon: Icons.add,
-                  disabledReason: snapshot.hasError
-                      ? snapshot.error.toString()
-                      : snapshot.data?.isEmpty ?? false
-                          ? 'Raspored termina još nije objavljen.'
-                          : null,
+                  disabledReason: _blockedReason(snapshot),
                   onPressed: snapshot.hasData
-                      ? () => openDetails<void>(context, NewAppointmentScreen(days: {for (final s in snapshot.data!) s.day}))
+                      ? () => openDetails<void>(context, NewAppointmentScreen(days: {for (final s in snapshot.data!.$1) s.day}))
                       : null,
                 ),
               ),
@@ -69,10 +104,9 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> {
   }
 
   Widget _list({required bool upcoming, required String emptyText}) {
-    final provider = context.read<AppointmentProvider>();
     return PagedList<Appointment>(
-      load: (page) => provider.get(filter: {'upcoming': upcoming}, page: page),
-      refreshOn: [provider, context.read<NotificationProvider>()],
+      load: (page) => _appointments.get(filter: {'upcoming': upcoming}, page: page),
+      refreshOn: [_changes],
       emptyText: emptyText,
       itemBuilder: _AppointmentCard.new,
     );
@@ -105,7 +139,7 @@ class _AppointmentCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              const IconBox(Icons.calendar_today_outlined),
+              UserAvatar(userId: a.teacherId, name: a.teacherName, imagePath: a.teacherImagePath, size: 40),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -123,7 +157,7 @@ class _AppointmentCard extends StatelessWidget {
           ),
           if (a.studentNote != null) _note('Preslušava se', a.studentNote!),
           if (a.teacherNote != null) _note('Napomena učitelja', a.teacherNote!),
-          if (a.cancelReason != null) _note('Razlog', a.cancelReason!),
+          if (a.cancelReason != null) _note(a.reasonLabel, a.cancelReason!),
           if (a.isActive && a.startAt.isAfter(DateTime.now())) ...[
             const SizedBox(height: 12),
             WideButton(

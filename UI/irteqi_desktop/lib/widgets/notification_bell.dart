@@ -84,7 +84,7 @@ class _NotificationBellState extends State<NotificationBell> {
               onRetry: _loadLatest,
               builder: (result) => result.items.isEmpty
                   ? const EmptyState('Nemate notifikacija.', icon: Icons.notifications_none)
-                  : Column(children: [for (final n in result.items) NotificationTile(n, compact: true, onOpened: _menu.close)]),
+                  : Column(children: [for (final n in result.items) NotificationTile(n, compact: true, onOpened: _menu.close, onRead: _loadLatest)]),
             ),
           const Divider(),
           TextButton(
@@ -100,10 +100,19 @@ class _NotificationBellState extends State<NotificationBell> {
 
 /// Jedna notifikacija; klik je označi pročitanom i otvori povezani zapis.
 class NotificationTile extends StatelessWidget {
-  const NotificationTile(this.notification, {super.key, this.compact = false, this.onOpened});
+  const NotificationTile(this.notification, {super.key, this.compact = false, this.onOpened, this.onRead});
   final AppNotification notification;
   final bool compact;
-  final VoidCallback? onOpened;
+  final VoidCallback? onOpened, onRead;
+
+  Future<void> _markRead(BuildContext context) async {
+    try {
+      await context.read<NotificationProvider>().markRead(notification.id);
+      onRead?.call();
+    } catch (e) {
+      if (context.mounted) showError(context, e);
+    }
+  }
 
   Future<void> _open(BuildContext context) async {
     final provider = context.read<NotificationProvider>();
@@ -143,12 +152,18 @@ class NotificationTile extends StatelessWidget {
                         overflow: compact ? TextOverflow.ellipsis : null,
                         style: const TextStyle(fontSize: 12.5, color: AppColors.muted)),
                     const SizedBox(height: 2),
-                    Text('${Fmt.relativeDay(n.createdAt)}, ${Fmt.time(n.createdAt)}',
+                    Text(Fmt.dateTime(n.createdAt),
                         style: const TextStyle(fontSize: 11.5, color: AppColors.faint)),
                   ],
                 ),
               ),
-              if (!n.isRead) const Padding(padding: EdgeInsets.only(top: 5), child: Icon(Icons.circle, size: 8, color: AppColors.danger)),
+              if (!n.isRead)
+                IconButton(
+                  tooltip: 'Označi pročitano',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => _markRead(context),
+                  icon: const Icon(Icons.mark_email_read_outlined, size: 17, color: AppColors.primary),
+                ),
             ],
           ),
         ),

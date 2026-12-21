@@ -7,7 +7,9 @@ class Enrollment {
     required this.id,
     required this.studentId,
     required this.studentName,
+    required this.studentEmail,
     this.studentImagePath,
+    this.cityName,
     required this.status,
     this.note,
     required this.createdAt,
@@ -20,8 +22,8 @@ class Enrollment {
   });
 
   final int id, studentId;
-  final String studentName;
-  final String? studentImagePath, note, decidedByName, assignedTeacherName, rejectionReason;
+  final String studentName, studentEmail;
+  final String? studentImagePath, cityName, note, decidedByName, assignedTeacherName, rejectionReason;
   final EnrollmentStatus status;
   final DateTime createdAt;
   final DateTime? decidedAt;
@@ -32,7 +34,9 @@ class Enrollment {
         id: json['id'],
         studentId: json['studentId'],
         studentName: json['studentName'],
+        studentEmail: json['studentEmail'],
         studentImagePath: json['studentImagePath'],
+        cityName: json['cityName'],
         status: enumByName(EnrollmentStatus.values, json['status']),
         note: json['note'],
         createdAt: parseUtc(json['createdAt']),

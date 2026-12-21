@@ -27,9 +27,10 @@ typedef _ProfileData = ({
   StudentProgress progress,
   Recommendations recommendations,
   Plan? plan,
+  List<Plan> archivedPlans,
 });
 
-/// D3 — profil učenika sa tabovima: Pregled, Plan i zadaci, Termini, Prijedlozi za ponavljanje.
+/// Profil učenika sa tabovima: Pregled, Plan i zadaci, Termini, Prijedlozi za ponavljanje.
 class StudentProfileScreen extends StatefulWidget {
   const StudentProfileScreen({super.key, required this.studentId});
   final int studentId;
@@ -42,6 +43,7 @@ class _StudentProfileScreenState extends State<StudentProfileScreen> with Single
   late final _tabs = TabController(length: 4, vsync: this);
   late final _plans = context.read<PlanProvider>();
   late final _tasks = context.read<PlanTaskProvider>();
+  late final _submissions = context.read<SubmissionProvider>();
   late Future<_ProfileData> _data;
 
   @override
@@ -50,6 +52,7 @@ class _StudentProfileScreenState extends State<StudentProfileScreen> with Single
     _tabs.addListener(_onTab);
     _plans.addListener(_refresh);
     _tasks.addListener(_refresh);
+    _submissions.addListener(_refresh);
     _data = _load();
   }
 
@@ -57,6 +60,7 @@ class _StudentProfileScreenState extends State<StudentProfileScreen> with Single
   void dispose() {
     _plans.removeListener(_refresh);
     _tasks.removeListener(_refresh);
+    _submissions.removeListener(_refresh);
     _tabs.dispose();
     super.dispose();
   }
@@ -72,14 +76,21 @@ class _StudentProfileScreenState extends State<StudentProfileScreen> with Single
   Future<_ProfileData> _load() async {
     final students = context.read<StudentProvider>();
     final id = widget.studentId;
-    final (student, segments, progress, recommendations, plan) = await (
+    final (student, segments, progress, recommendations, plans) = await (
       students.getById(id),
       context.read<MemorizedSegmentProvider>().getAll(filter: {'studentId': id}),
       students.getProgress(id),
       students.getRecommendations(id),
-      _plans.getActive(id),
+      _plans.getForStudent(id),
     ).wait;
-    return (student: student, segments: segments, progress: progress, recommendations: recommendations, plan: plan);
+    return (
+      student: student,
+      segments: segments,
+      progress: progress,
+      recommendations: recommendations,
+      plan: plans.where((p) => !p.isArchived).firstOrNull,
+      archivedPlans: plans.where((p) => p.isArchived).toList(),
+    );
   }
 
   Future<void> _addTask(_ProfileData data, [Recommendation? recommendation]) => showDialog<void>(
@@ -126,7 +137,7 @@ class _StudentProfileScreenState extends State<StudentProfileScreen> with Single
             const SizedBox(height: 16),
             switch (_tabs.index) {
               0 => _OverviewTab(segments: data.segments, progress: data.progress),
-              1 => _PlanTab(student: data.student, plan: data.plan, onAddTask: () => _addTask(data)),
+              1 => _PlanTab(student: data.student, activePlan: data.plan, archivedPlans: data.archivedPlans, onAddTask: () => _addTask(data)),
               2 => _AppointmentsTab(studentId: widget.studentId),
               _ => AppCard(
                   title: 'Prijedlozi za ponavljanje',
@@ -154,7 +165,7 @@ class _StudentProfileScreenState extends State<StudentProfileScreen> with Single
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(s.fullName, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
-                  Text([Fmt.age(s.dateOfBirth), if (s.cityName != null) s.cityName!].join(' · '), style: const TextStyle(color: AppColors.muted)),
+                  Text(['@${s.username}', Fmt.age(s.dateOfBirth), if (s.cityName != null) s.cityName!].join(' · '), style: const TextStyle(color: AppColors.muted)),
                   const SizedBox(height: 6),
                   Wrap(spacing: 8, runSpacing: 6, children: [
                     StatusBadge('Nivo: ${s.levelName}', StatusColors.neutral),
@@ -236,9 +247,9 @@ class _OverviewTabState extends State<_OverviewTab> {
           flex: 5,
           child: AppCard(
             title: 'Greške po tipu',
-            subtitle: '$total ${Fmt.plural(total, 'greška', 'greške', 'grešaka')}',
+            subtitle: 'zadnjih 30 dana · $total ${Fmt.plural(total, 'greška', 'greške', 'grešaka')}',
             child: mistakes.isEmpty
-                ? const EmptyState('Nema zabilježenih grešaka.', icon: Icons.sentiment_satisfied_alt)
+                ? const EmptyState('Nema zabilježenih grešaka u zadnjih 30 dana.', icon: Icons.sentiment_satisfied_alt)
                 : Column(
                     children: [
                       for (final m in mistakes)
@@ -279,9 +290,10 @@ class _OverviewTabState extends State<_OverviewTab> {
 }
 
 class _PlanTab extends StatefulWidget {
-  const _PlanTab({required this.student, required this.plan, required this.onAddTask});
+  const _PlanTab({required this.student, required this.activePlan, required this.archivedPlans, required this.onAddTask});
   final StudentOverview student;
-  final Plan? plan;
+  final Plan? activePlan;
+  final List<Plan> archivedPlans;
   final VoidCallback onAddTask;
 
   @override
@@ -292,13 +304,33 @@ class _PlanTabState extends State<_PlanTab> {
   PlanTaskStatus? _status;
   TaskType? _type;
 
+  /// Odabran raniji plan; null znači aktivan plan.
+  int? _archivedId;
+
+  Plan? get _plan => widget.archivedPlans.where((p) => p.id == _archivedId).firstOrNull ?? widget.activePlan;
+
+  Widget _planPicker() => Align(
+        alignment: Alignment.centerLeft,
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: 14),
+          child: FilterDropdown<int>(
+            label: 'Plan',
+            allLabel: widget.activePlan == null ? 'nema aktivnog' : 'aktivni',
+            width: 380,
+            value: _plan?.isArchived ?? false ? _archivedId : null,
+            options: {for (final p in widget.archivedPlans) p.id: '${p.title} (arhiviran)'},
+            onChanged: (v) => setState(() => _archivedId = v),
+          ),
+        ),
+      );
+
   void _editPlan([Plan? plan]) => showDialog<void>(
         context: context,
         builder: (_) => PlanDialog(
           studentId: widget.student.id,
           studentName: widget.student.fullName,
           plan: plan,
-          hasActivePlan: widget.plan != null,
+          hasActivePlan: widget.activePlan != null,
         ),
       );
 
@@ -326,32 +358,38 @@ class _PlanTabState extends State<_PlanTab> {
 
   @override
   Widget build(BuildContext context) {
-    final plan = widget.plan;
+    final plan = _plan;
     if (plan == null) {
-      return AppCard(
-        child: EmptyState(
-          'Učenik nema aktivan plan. Prvo kreirajte plan, pa dodajte zadatke.',
-          icon: Icons.assignment_outlined,
-          action: Wrap(spacing: 10, children: [
-            ActionButton(label: 'Novi plan', icon: Icons.add, style: ActionStyle.primary, onPressed: _editPlan),
-            const ActionButton(label: 'Novi zadatak', icon: Icons.add, onPressed: null, disabledReason: 'Prvo kreirajte plan za učenika.'),
-          ]),
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (widget.archivedPlans.isNotEmpty) _planPicker(),
+        AppCard(
+          child: EmptyState(
+            'Učenik nema aktivan plan. Prvo kreirajte plan, pa dodajte zadatke.',
+            icon: Icons.assignment_outlined,
+            action: Wrap(spacing: 10, children: [
+              ActionButton(label: 'Novi plan', icon: Icons.add, style: ActionStyle.primary, onPressed: _editPlan),
+              const ActionButton(label: 'Novi zadatak', icon: Icons.add, onPressed: null, disabledReason: 'Prvo kreirajte plan za učenika.'),
+            ]),
+          ),
         ),
-      );
+      ]);
     }
 
     final provider = context.read<PlanTaskProvider>();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (widget.archivedPlans.isNotEmpty) _planPicker(),
         AppCard(
           title: 'Plan: ${plan.title}',
           subtitle: '${Fmt.date(plan.startDate)} – ${Fmt.date(plan.endDate)}',
-          actions: [
-            ActionButton(label: 'Uredi plan', small: true, onPressed: () => _editPlan(plan)),
-            ActionButton(label: 'Novi plan', small: true, onPressed: _editPlan),
-            ActionButton(label: 'Novi zadatak', icon: Icons.add, small: true, style: ActionStyle.primary, onPressed: widget.onAddTask),
-          ],
+          actions: plan.isArchived
+              ? const [StatusBadge('Arhiviran · samo za čitanje', StatusColors.cancelled)]
+              : [
+                  ActionButton(label: 'Uredi plan', small: true, onPressed: () => _editPlan(plan)),
+                  ActionButton(label: 'Novi plan', small: true, onPressed: _editPlan),
+                  ActionButton(label: 'Novi zadatak', icon: Icons.add, small: true, style: ActionStyle.primary, onPressed: widget.onAddTask),
+                ],
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -383,7 +421,7 @@ class _PlanTabState extends State<_PlanTab> {
           filter: (plan.id, _status, _type),
           refreshOn: provider,
           load: (page, size) => provider.get(
-            filter: {'planId': plan.id, 'status': _status?.apiName, 'type': _type?.apiName},
+            filter: {'planId': plan.id, 'status': _status?.apiName, 'type': _type?.apiName, 'newestFirst': true},
             page: page,
             pageSize: size,
           ),
@@ -424,18 +462,20 @@ class _PlanTabState extends State<_PlanTab> {
   Widget _taskActions(PlanTask t) {
     final pending = t.status == PlanTaskStatus.pending;
     final canCancel = pending || t.status == PlanTaskStatus.returned;
+    final submissions = ActionButton(
+      label: 'Predaje (${t.submissionCount})',
+      small: true,
+      disabledReason: t.submissionCount == 0 ? 'Učenik nije predao snimak.' : null,
+      onPressed: () => _openSubmission(t),
+    );
+    if (_plan!.isArchived) return submissions;
     return Wrap(spacing: 6, runSpacing: 6, children: [
-      ActionButton(
-        label: 'Predaje (${t.submissionCount})',
-        small: true,
-        disabledReason: t.submissionCount == 0 ? 'Učenik još nije predao snimak.' : null,
-        onPressed: () => _openSubmission(t),
-      ),
+      submissions,
       ActionButton(
         label: 'Uredi',
         small: true,
         disabledReason: pending ? null : 'Uređuje se samo zadatak koji još nije predan.',
-        onPressed: () => showDialog<void>(context: context, builder: (_) => TaskDialog(plan: widget.plan!, task: t)),
+        onPressed: () => showDialog<void>(context: context, builder: (_) => TaskDialog(plan: _plan!, task: t)),
       ),
       ActionButton(
         label: 'Otkaži',
@@ -450,22 +490,46 @@ class _PlanTabState extends State<_PlanTab> {
   }
 }
 
-class _AppointmentsTab extends StatelessWidget {
+class _AppointmentsTab extends StatefulWidget {
   const _AppointmentsTab({required this.studentId});
   final int studentId;
 
   @override
-  Widget build(BuildContext context) {
-    final provider = context.read<AppointmentProvider>();
+  State<_AppointmentsTab> createState() => _AppointmentsTabState();
+}
+
+class _AppointmentsTabState extends State<_AppointmentsTab> {
+  AppointmentStatus? _status;
+
+  @override
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Align(
+            alignment: Alignment.centerLeft,
+            child: FilterDropdown<AppointmentStatus>(
+              label: 'Status',
+              value: _status,
+              options: {for (final s in AppointmentStatus.values) s: s.label},
+              onChanged: (v) => setState(() => _status = v),
+            ),
+          ),
+          const SizedBox(height: 14),
+          _table(context.read<AppointmentProvider>()),
+        ],
+      );
+
+  Widget _table(AppointmentProvider provider) {
     return PagedTable<Appointment>(
+      filter: _status,
       refreshOn: provider,
-      load: (page, size) => provider.get(filter: {'studentId': studentId}, page: page, pageSize: size),
-      emptyText: 'Učenik nema zakazanih termina.',
+      load: (page, size) => provider.get(filter: {'studentId': widget.studentId, 'status': _status?.apiName}, page: page, pageSize: size),
+      emptyText: _status == null ? 'Učenik nema zakazanih termina.' : 'Nema termina za odabrani status.',
       columns: [
         TableColumnDef('Datum i vrijeme', (a) => Text(Fmt.dateTime(a.startAt), style: const TextStyle(fontWeight: FontWeight.w600)), flex: 3),
         TableColumnDef('Tip', (a) => Text('${a.typeName} · ${a.minutes} min'), flex: 3),
         TableColumnDef('Status', (a) => StatusBadge(a.status.label, a.status.colors), flex: 2),
-        TableColumnDef('Napomena', (a) => Text(a.cancelReason ?? a.teacherNote ?? a.studentNote ?? '—', style: const TextStyle(color: AppColors.muted)), flex: 4),
+        TableColumnDef('Napomena', (a) => Text(a.remark ?? '—', style: const TextStyle(color: AppColors.muted)), flex: 4),
         TableColumnDef('', (a) => AppointmentActions(a), width: 230),
       ],
     );

@@ -92,7 +92,6 @@ class _SubmissionResultScreenState extends State<SubmissionResultScreen> {
 
   Widget _summary(Submission s) {
     final review = s.review;
-    final teacherId = context.read<EnrollmentProvider>().mine?.teacherId;
     return AppCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -126,7 +125,7 @@ class _SubmissionResultScreenState extends State<SubmissionResultScreen> {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                UserAvatar(userId: teacherId ?? 0, name: review!.teacherName, size: 30),
+                UserAvatar(userId: review!.teacherId, name: review.teacherName, imagePath: review.teacherImagePath, size: 30),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Container(
@@ -173,10 +172,13 @@ class _SubmissionResultScreenState extends State<SubmissionResultScreen> {
             ),
           ),
           if (m.audioSecond != null)
-            TextButton.icon(
-              onPressed: () => _audio?.playFrom(m.audioSecond!),
-              icon: const Icon(Icons.play_arrow, size: 18),
-              label: Text(Fmt.duration(m.audioSecond!), style: const TextStyle(fontSize: 13)),
+            ListenableBuilder(
+              listenable: _audio!,
+              builder: (_, _) => TextButton.icon(
+                onPressed: _audio!.isReady ? () => _audio!.playFrom(m.audioSecond!) : null,
+                icon: const Icon(Icons.play_arrow, size: 18),
+                label: Text(Fmt.duration(m.audioSecond!), style: const TextStyle(fontSize: 13)),
+              ),
             ),
         ],
       ),

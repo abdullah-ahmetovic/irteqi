@@ -18,7 +18,7 @@ import '../widgets/form_fields.dart';
 import '../widgets/master_screen.dart';
 import '../widgets/quran_text.dart';
 
-/// D6 — glavni ekran učitelja: preslušavanje snimka, označavanje grešaka po riječima i ocjena.
+/// Glavni ekran učitelja: preslušavanje snimka, označavanje grešaka po riječima i ocjena.
 /// Ocijenjena predaja se prikazuje samo za čitanje.
 class SubmissionReviewScreen extends StatefulWidget {
   const SubmissionReviewScreen({super.key, required this.submissionId});
@@ -77,7 +77,7 @@ class _SubmissionReviewScreenState extends State<SubmissionReviewScreen> {
       if (!mounted) return;
       setState(() {
         _submission = submission;
-        _attempts = attempts.where((a) => a.id != submission.id).toList();
+        _attempts = attempts.where((a) => a.attemptNo < submission.attemptNo).toList();
         _ayahs = ayahs;
         _types = types;
         _mistakes = [...?submission.review?.mistakes];
@@ -126,7 +126,7 @@ class _SubmissionReviewScreenState extends State<SubmissionReviewScreen> {
       title: approved ? 'Odobravanje zadatka' : 'Vraćanje na ponavljanje',
       message: '${s.studentName}: ${s.surahName} ${Fmt.ayahRange(s.ayahFrom, s.ayahTo)}\n'
           'Ocjena $_grade/5, $count ${Fmt.plural(count, 'greška', 'greške', 'grešaka')}.\n\n'
-          '${approved ? 'Zadatak će biti završen i dio će se upisati u naučeno gradivo.' : 'Učenik će dobiti ocjenu i komentar i moći će ponovo predati snimak.'} '
+          '${approved ? (s.taskType == TaskType.revision ? 'Zadatak će biti završen, a po ocjeni se određuje kada dio treba ponovo ponoviti.' : 'Zadatak će biti završen i dio će se upisati u naučeno gradivo.') : 'Učenik će dobiti ocjenu i komentar i moći će ponovo predati snimak.'} '
           'Ocjena se poslije ne može mijenjati.',
       confirmLabel: approved ? 'Odobri zadatak' : 'Vrati na ponavljanje',
       onConfirm: () async {
@@ -165,7 +165,7 @@ class _SubmissionReviewScreenState extends State<SubmissionReviewScreen> {
             Text(s.studentName, style: const TextStyle(fontWeight: FontWeight.w700)),
             TaskTypeChip(s.taskType),
             Text('${s.surahName} ${Fmt.ayahRange(s.ayahFrom, s.ayahTo)}', style: const TextStyle(fontWeight: FontWeight.w700)),
-            Text('${s.attemptNo}. pokušaj · predano ${Fmt.dateTime(s.submittedAt)}',
+            Text('${s.attemptNo}. pokušaj · predano ${Fmt.dateTime(s.submittedAt)} · rok ${Fmt.date(s.dueDate)}',
                 style: const TextStyle(fontSize: 12.5, color: AppColors.muted)),
             if (s.isLate) const StatusBadge.late('kasni'),
           ]),
@@ -234,9 +234,9 @@ class _SubmissionReviewScreenState extends State<SubmissionReviewScreen> {
       );
 
   Widget _attemptsCard() => AppCard(
-        title: 'Ostali pokušaji',
+        title: 'Prethodni pokušaji',
         child: _attempts.isEmpty
-            ? const Text('Ovo je jedini pokušaj za ovaj zadatak.', style: TextStyle(color: AppColors.muted))
+            ? const Text('Ovo je prvi pokušaj za ovaj zadatak.', style: TextStyle(color: AppColors.muted))
             : Column(
                 children: [
                   for (final a in _attempts)
@@ -297,10 +297,13 @@ class _SubmissionReviewScreenState extends State<SubmissionReviewScreen> {
                             ),
                           ),
                           if (m.audioSecond != null)
-                            TextButton.icon(
-                              onPressed: () => _audio!.playFrom(m.audioSecond!),
-                              icon: const Icon(Icons.play_arrow, size: 17),
-                              label: Text('od ${Fmt.duration(m.audioSecond!)}'),
+                            ListenableBuilder(
+                              listenable: _audio!,
+                              builder: (_, _) => TextButton.icon(
+                                onPressed: _audio!.isReady ? () => _audio!.playFrom(m.audioSecond!) : null,
+                                icon: const Icon(Icons.play_arrow, size: 17),
+                                label: Text('od ${Fmt.duration(m.audioSecond!)}'),
+                              ),
                             ),
                           if (_canReview)
                             IconButton(

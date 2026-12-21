@@ -9,7 +9,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Irteqi.Services.BaseServices;
 
 /// <summary>
-/// Generički servis za čitanje (kao na vježbama): naslijeđeni servis u <see cref="AddFilter"/> dodaje svoje filtere,
+/// Generički servis za čitanje: naslijeđeni servis u <see cref="AddFilter"/> dodaje svoje filtere,
 /// a ovdje se rade paginacija, brojanje i mapiranje u DTO (Mapster).
 /// </summary>
 public abstract class BaseService<TModel, TSearch, TDbEntity> : IService<TModel, TSearch>
@@ -33,7 +33,8 @@ public abstract class BaseService<TModel, TSearch, TDbEntity> : IService<TModel,
 
         var pageSize = Math.Clamp(search.PageSize ?? 20, 1, BaseSearchObject.MaxPageSize);
         var page = Math.Max(search.Page ?? 0, 0);
-        var list = await ApplyOrder(query).Skip(page * pageSize).Take(pageSize).ToListAsync(ct);
+        var ordered = search.NewestFirst ? query.OrderByDescending(e => EF.Property<int>(e, "Id")) : ApplyOrder(query);
+        var list = await ordered.Skip(page * pageSize).Take(pageSize).ToListAsync(ct);
 
         result.ResultList = list.Adapt<List<TModel>>();
         return result;

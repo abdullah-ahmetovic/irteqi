@@ -77,6 +77,8 @@ Novi učenik se registruje u mobilnoj aplikaciji, a zatim administrator odobrava
 5. **Desktop, učitelj:** *Predaje na čekanju* → preslušati snimak, označiti greške na riječima, ocijeniti i odobriti ili vratiti.
 6. **Mobilna:** rezultat sa označenim greškama, napredak i nove preporuke za ponavljanje.
 
+Tabele `RevokedTokens` (odjavljeni tokeni) i `PasswordResetTokens` (kodovi za novu lozinku) su pomoćne, sigurnosne tabele.
+
 Slika profila, audio snimci i kur'anski tekst dolaze sa API-ja i dostupni su samo prijavljenim korisnicima.
 
 ## Izvor kur'anskog teksta

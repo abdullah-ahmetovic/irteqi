@@ -11,9 +11,14 @@ public static class SegmentValidator
     {
         var surah = await context.Surahs.AsNoTracking().FirstOrDefaultAsync(x => x.Id == surahId, ct)
             ?? throw new UserException("Odabrana sura ne postoji.");
+        EnsureInSurah(surah, ayahFrom, ayahTo);
+        return surah;
+    }
+
+    public static void EnsureInSurah(Surah surah, int ayahFrom, int ayahTo)
+    {
         if (ayahFrom < 1 || ayahTo < ayahFrom || ayahTo > surah.AyahCount)
             throw new UserException($"Sura {surah.NameBosnian} ima {surah.AyahCount} ajeta. Raspon mora biti od 1 do {surah.AyahCount}, a „od“ ne smije biti veće od „do“.");
-        return surah;
     }
 
     public static bool Overlaps(int fromA, int toA, int fromB, int toB) => fromA <= toB && fromB <= toA;

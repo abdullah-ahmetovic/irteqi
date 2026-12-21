@@ -13,6 +13,7 @@ class Submission {
     required this.durationSeconds,
     this.studentNote,
     required this.submittedAt,
+    required this.dueDate,
     required this.isLate,
     required this.studentId,
     required this.studentName,
@@ -29,7 +30,7 @@ class Submission {
   final int id, planTaskId, attemptNo, durationSeconds, studentId, surahId, ayahFrom, ayahTo;
   final String studentName, surahName;
   final String? studentNote, studentImagePath;
-  final DateTime submittedAt;
+  final DateTime submittedAt, dueDate;
   final bool isLate;
   final TaskType taskType;
   final PlanTaskStatus taskStatus;
@@ -42,6 +43,7 @@ class Submission {
         durationSeconds: json['durationSeconds'],
         studentNote: json['studentNote'],
         submittedAt: parseUtc(json['submittedAt']),
+        dueDate: parseDate(json['dueDate']),
         isLate: json['isLate'],
         studentId: json['studentId'],
         studentName: json['studentName'],

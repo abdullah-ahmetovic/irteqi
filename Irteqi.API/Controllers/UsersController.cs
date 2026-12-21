@@ -58,10 +58,18 @@ public class UsersController : ControllerBase
     public Task<UserResponse> UpdateMe([FromBody] ProfileUpdateRequest request, CancellationToken ct) =>
         _service.UpdateMeAsync(request, ct);
 
-    /// <summary>Nova slika profila (multipart: image). Korisnik svoju, administrator učitelja ili administratora.</summary>
-    [HttpPut("{id:int}/image")]
+    /// <summary>Vlastita slika profila (multipart: image); korisnik se čita iz tokena.</summary>
+    [HttpPut("me/image")]
     [RequestSizeLimit(ImageFileValidator.MaxBytes + 512 * 1024)]
-    public async Task<UserResponse> SetImage(int id, IFormFile? image, CancellationToken ct)
+    public Task<UserResponse> SetMyImage(IFormFile? image, CancellationToken ct) => SaveImageAsync(null, image, ct);
+
+    /// <summary>Administrator mijenja sliku učitelja ili administratora.</summary>
+    [HttpPut("{id:int}/image")]
+    [Authorize(Roles = Roles.Admin)]
+    [RequestSizeLimit(ImageFileValidator.MaxBytes + 512 * 1024)]
+    public Task<UserResponse> SetImage(int id, IFormFile? image, CancellationToken ct) => SaveImageAsync(id, image, ct);
+
+    private async Task<UserResponse> SaveImageAsync(int? id, IFormFile? image, CancellationToken ct)
     {
         if (image is null)
             throw new UserException("Odaberite sliku.");

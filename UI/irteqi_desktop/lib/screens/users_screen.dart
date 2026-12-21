@@ -20,7 +20,19 @@ import '../widgets/paged_table.dart';
 import '../widgets/reference_dialog.dart';
 import 'reference_data_screen.dart';
 
-/// D10 — korisnici: dodavanje i uređivanje učitelja i administratora, blokiranje i brisanje.
+/// Status naloga u filteru.
+enum _UserStatus {
+  active('Aktivan', isActive: true, isBlocked: false),
+  blocked('Blokiran', isActive: true, isBlocked: true),
+  deactivated('Deaktiviran', isActive: false);
+
+  const _UserStatus(this.label, {required this.isActive, this.isBlocked});
+  final String label;
+  final bool isActive;
+  final bool? isBlocked;
+}
+
+/// Korisnici: dodavanje i uređivanje učitelja i administratora, blokiranje i brisanje.
 class UsersScreen extends StatefulWidget {
   const UsersScreen({super.key});
 
@@ -32,7 +44,7 @@ class _UsersScreenState extends State<UsersScreen> {
   late final _provider = context.read<UserProvider>();
   String _text = '';
   String? _role;
-  bool? _blocked;
+  _UserStatus? _status;
 
   Future<void> _edit([User? user]) async {
     final saved = await showDialog<bool>(context: context, builder: (_) => _UserDialog(user));
@@ -88,11 +100,11 @@ class _UsersScreenState extends State<UsersScreen> {
                   options: {for (final r in [Roles.admin, Roles.teacher, Roles.student]) r: Roles.label(r)},
                   onChanged: (v) => setState(() => _role = v),
                 ),
-                FilterDropdown<bool>(
+                FilterDropdown<_UserStatus>(
                   label: 'Status',
-                  value: _blocked,
-                  options: const {false: 'Nije blokiran', true: 'Blokiran'},
-                  onChanged: (v) => setState(() => _blocked = v),
+                  value: _status,
+                  options: {for (final s in _UserStatus.values) s: s.label},
+                  onChanged: (v) => setState(() => _status = v),
                 ),
               ]),
             ),
@@ -100,9 +112,13 @@ class _UsersScreenState extends State<UsersScreen> {
           ]),
           const SizedBox(height: 14),
           PagedTable<User>(
-            filter: (_text, _role, _blocked),
+            filter: (_text, _role, _status),
             refreshOn: _provider,
-            load: (page, size) => _provider.get(filter: {'text': _text, 'role': _role, 'isBlocked': _blocked}, page: page, pageSize: size),
+            load: (page, size) => _provider.get(
+              filter: {'text': _text, 'role': _role, 'isActive': _status?.isActive, 'isBlocked': _status?.isBlocked, 'newestFirst': true},
+              page: page,
+              pageSize: size,
+            ),
             emptyText: 'Nema korisnika za odabrane filtere.',
             columns: [
               TableColumnDef(

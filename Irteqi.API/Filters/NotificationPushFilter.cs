@@ -31,18 +31,16 @@ public class NotificationPushFilter : IAsyncActionFilter
         if (executed.Exception is not null || _outbox.UserIds.Count == 0)
             return;
 
-        foreach (var userId in _outbox.UserIds)
+        try
         {
-            try
-            {
-                var unread = await _notifications.CountUnreadForUserAsync(userId);
-                await _hub.Clients.User(userId.ToString()).SendAsync(NotificationsHub.ChangedEvent, new { unreadCount = unread });
-            }
-            catch (Exception ex)
-            {
-                // Notifikacija je već u bazi; klijent je vidi pri sljedećem osvježavanju.
-                _logger.LogWarning(ex, "SignalR obavještenje korisniku {UserId} nije poslano.", userId);
-            }
+            var unread = await _notifications.CountUnreadForUsersAsync(_outbox.UserIds);
+            await Task.WhenAll(_outbox.UserIds.Select(userId => _hub.Clients.User(userId.ToString())
+                .SendAsync(NotificationsHub.ChangedEvent, new { unreadCount = unread.GetValueOrDefault(userId) })));
+        }
+        catch (Exception ex)
+        {
+            // Notifikacije su već u bazi; klijenti ih vide pri sljedećem osvježavanju.
+            _logger.LogWarning(ex, "SignalR obavještenje nije poslano ({Count} korisnika).", _outbox.UserIds.Count);
         }
     }
 }

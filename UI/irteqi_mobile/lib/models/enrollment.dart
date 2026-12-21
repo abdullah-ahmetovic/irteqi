@@ -10,13 +10,14 @@ class Enrollment {
     this.decidedAt,
     this.teacherId,
     this.teacherName,
+    this.teacherImagePath,
     this.rejectionReason,
     this.profile,
   });
 
   final int id;
   final int? teacherId;
-  final String? teacherName, rejectionReason;
+  final String? teacherName, teacherImagePath, rejectionReason;
   final EnrollmentStatus status;
   final DateTime createdAt;
   final DateTime? decidedAt;
@@ -29,6 +30,7 @@ class Enrollment {
         decidedAt: parseUtcOrNull(json['decidedAt']),
         teacherId: json['assignedTeacherId'],
         teacherName: json['assignedTeacherName'],
+        teacherImagePath: json['assignedTeacherImagePath'],
         rejectionReason: json['rejectionReason'],
         profile: json['profile'] == null ? null : StudentProfile.fromJson(json['profile']),
       );

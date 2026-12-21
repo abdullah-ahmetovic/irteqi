@@ -16,9 +16,12 @@ import '../widgets/form_fields.dart';
 import '../widgets/master_screen.dart';
 import '../widgets/paged_table.dart';
 
-/// D9 — zahtjevi za upis: lista lijevo, detalji i odluka desno.
+/// Zahtjevi za upis: lista lijevo, detalji i odluka desno.
 class EnrollmentsScreen extends StatefulWidget {
-  const EnrollmentsScreen({super.key});
+  const EnrollmentsScreen({super.key, this.selected});
+
+  /// Zahtjev koji se odmah otvara (klik na notifikaciju).
+  final Enrollment? selected;
 
   @override
   State<EnrollmentsScreen> createState() => _EnrollmentsScreenState();
@@ -28,7 +31,7 @@ class _EnrollmentsScreenState extends State<EnrollmentsScreen> {
   String _text = '';
   EnrollmentStatus? _status;
   DateTime? _from, _to;
-  Enrollment? _selected;
+  late Enrollment? _selected = widget.selected;
 
   @override
   Widget build(BuildContext context) {
@@ -176,7 +179,7 @@ class _EnrollmentDetailsState extends State<_EnrollmentDetails> {
         confirmWithText(
           context,
           title: 'Završetak članstva',
-          message: 'Završavate članstvo: ${_enrollment.studentName}. Budući termini učenika će biti otkazani.',
+          message: 'Završavate članstvo: ${_enrollment.studentName}. Aktivni plan se arhivira, a nepredani zadaci i budući termini se otkazuju.',
           confirmLabel: 'Završi članstvo',
           fieldLabel: 'Razlog završetka',
           onConfirm: (reason) => _provider.complete(_enrollment.id, reason),
@@ -198,7 +201,11 @@ class _EnrollmentDetailsState extends State<_EnrollmentDetails> {
                 userId: e.studentId,
                 name: e.studentName,
                 imagePath: e.studentImagePath,
-                subtitle: 'zahtjev od ${Fmt.date(e.createdAt)}${p == null ? '' : ' · ${Fmt.age(p.dateOfBirth)}'}',
+                subtitle: [
+                  'zahtjev od ${Fmt.date(e.createdAt)}',
+                  if (p != null) Fmt.age(p.dateOfBirth),
+                  if (e.cityName != null) e.cityName!,
+                ].join(' · '),
                 size: 44,
               ),
             ),
@@ -208,7 +215,9 @@ class _EnrollmentDetailsState extends State<_EnrollmentDetails> {
           if (p != null) ...[
             FieldRow(InfoField('Nivo', p.levelName), InfoField('Cilj', p.goal.label)),
             const SizedBox(height: 12),
-            FieldRow(InfoField('Vrijeme dnevno', '${p.dailyMinutes} min'), InfoField('Datum rođenja', Fmt.date(p.dateOfBirth))),
+            FieldRow(InfoField('Vrijeme dnevno', '${p.dailyMinutes} min'), InfoField('E-mail', e.studentEmail)),
+            const SizedBox(height: 12),
+            InfoField('Datum rođenja', Fmt.date(p.dateOfBirth)),
             if (p.goalNote != null) ...[const SizedBox(height: 12), InfoField('Opis cilja', p.goalNote!)],
             const SizedBox(height: 12),
           ],

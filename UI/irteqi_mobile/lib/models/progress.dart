@@ -8,13 +8,14 @@ class StudentProgress {
   StudentProgress({
     required this.memorizedAyahs,
     required this.memorizedPercent,
+    required this.surahsCompletedThisMonth,
     required this.juzs,
     required this.surahs,
     required this.weeklyGrades,
     required this.mistakesByType,
   });
 
-  final int memorizedAyahs;
+  final int memorizedAyahs, surahsCompletedThisMonth;
   final double memorizedPercent;
   final List<JuzProgress> juzs;
   final List<SurahProgress> surahs;
@@ -24,6 +25,7 @@ class StudentProgress {
   factory StudentProgress.fromJson(Map<String, dynamic> json) => StudentProgress(
         memorizedAyahs: json['memorizedAyahs'],
         memorizedPercent: toDoubleOrNull(json['memorizedPercent'])!,
+        surahsCompletedThisMonth: json['surahsCompletedThisMonth'],
         juzs: mapList(json['juzs'], JuzProgress.fromJson),
         surahs: mapList(json['surahs'], SurahProgress.fromJson),
         weeklyGrades: mapList(json['weeklyGrades'], WeeklyGrade.fromJson),

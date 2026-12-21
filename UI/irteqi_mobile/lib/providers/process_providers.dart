@@ -86,15 +86,6 @@ class SubmissionProvider extends BaseProvider<Submission> {
 
   Future<Uint8List> getAudio(int id) => api.getBytes('$endpoint/$id/audio');
 
-  /// Zadnja predaja za svaki zadatak (API ih vraća od najnovije).
-  Future<Map<int, Submission>> getLatestByTask() async {
-    final latest = <int, Submission>{};
-    for (final s in await getAll()) {
-      latest.putIfAbsent(s.planTaskId, () => s);
-    }
-    return latest;
-  }
-
   Future<Submission> submit({
     required int planTaskId,
     required int durationSeconds,
@@ -120,8 +111,11 @@ class AppointmentProvider extends BaseProvider<Appointment> {
   @override
   Appointment fromJson(Map<String, dynamic> json) => Appointment.fromJson(json);
 
-  Future<List<FreeSlot>> getFreeSlots(DateTime date) async =>
-      [for (final json in await api.get('$endpoint/free-slots', query: {'date': Fmt.apiDate(date)})) FreeSlot.fromJson(json)];
+  /// Slobodna vremena za dan; ispit traje duže od preslušavanja, pa zavise i od vrste termina.
+  Future<List<FreeSlot>> getFreeSlots(DateTime date, int? typeId) async => [
+        for (final json in await api.get('$endpoint/free-slots', query: {'date': Fmt.apiDate(date), 'appointmentTypeId': typeId}))
+          FreeSlot.fromJson(json),
+      ];
 
   Future<Appointment> book({required int typeId, required DateTime startAt, required String note}) async {
     final result = fromJson(await api.post(endpoint, {

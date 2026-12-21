@@ -47,15 +47,24 @@ class PlanTask {
     required this.status,
     this.cancelReason,
     required this.submissionCount,
+    required this.teacherName,
+    this.completedAt,
+    this.lastSubmittedAt,
+    this.lastGrade,
   });
 
   final int id, surahId, ayahFrom, ayahTo, submissionCount;
   final TaskType type;
   final PlanTaskStatus status;
-  final String surahName;
+  final String surahName, teacherName;
   final String? instructions, cancelReason;
   final DateTime dueDate;
   final bool isOverdue;
+  final DateTime? completedAt;
+
+  /// Zadnja predaja ovog zadatka i njena ocjena (null dok nije pregledana).
+  final DateTime? lastSubmittedAt;
+  final int? lastGrade;
 
   /// Snimak se predaje samo dok zadatak čeka na učenika.
   bool get canSubmit => status == PlanTaskStatus.pending || status == PlanTaskStatus.returned;
@@ -76,5 +85,9 @@ class PlanTask {
         status: enumByName(PlanTaskStatus.values, json['status']),
         cancelReason: json['cancelReason'],
         submissionCount: json['submissionCount'],
+        teacherName: json['teacherName'],
+        completedAt: parseUtcOrNull(json['completedAt']),
+        lastSubmittedAt: parseUtcOrNull(json['lastSubmittedAt']),
+        lastGrade: json['lastGrade'],
       );
 }

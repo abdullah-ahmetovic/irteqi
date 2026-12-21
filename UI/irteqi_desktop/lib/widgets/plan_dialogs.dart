@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -96,7 +98,7 @@ class _PlanDialogState extends State<PlanDialog> {
             if (widget.plan == null && widget.hasActivePlan)
               const Padding(
                 padding: EdgeInsets.only(bottom: 14),
-                child: Text('Učenik može imati jedan aktivan plan. Trenutni plan će se arhivirati.', style: TextStyle(color: AppColors.warning)),
+                child: Text('Učenik može imati jedan aktivan plan. Trenutni plan će se arhivirati, a njegovi nepredani zadaci otkazati.', style: TextStyle(color: AppColors.warning)),
               ),
             LabeledField(
               label: 'Naziv plana',
@@ -140,7 +142,7 @@ class _PlanDialogState extends State<PlanDialog> {
   }
 }
 
-/// D4 — novi zadatak ili izmjena zadatka na čekanju. Kod novog zadatka desno su prijedlozi za ponavljanje.
+/// Novi zadatak ili izmjena zadatka na čekanju. Kod novog zadatka desno su prijedlozi za ponavljanje.
 class TaskDialog extends StatefulWidget {
   const TaskDialog({super.key, required this.plan, this.task, this.recommendation});
   final Plan plan;
@@ -218,15 +220,32 @@ class _TaskDialogState extends State<TaskDialog> {
 
   /// Za novo gradivo predlaže nastavak od zadnjeg naučenog ajeta.
   Future<void> _suggestNext() async {
-    final next = await context.read<PlanTaskProvider>().suggestNext(widget.plan.studentId);
+    final NextMaterial? next;
+    try {
+      next = await context.read<PlanTaskProvider>().suggestNext(widget.plan.studentId);
+    } catch (e) {
+      if (mounted) setState(() => _error = e.toString());
+      return;
+    }
     if (!mounted || next == null || _type != TaskType.newMaterial) return;
+    final suggestion = next;
     setState(() {
-      _surahId = next.surahId;
+      _surahId = suggestion.surahId;
       _segmentId = null;
-      _from.text = '${next.ayahFrom}';
-      _to.text = '${(next.ayahFrom + 4).clamp(1, next.ayahCount)}';
+      _from.text = '${suggestion.ayahFrom}';
+      _to.text = '${(suggestion.ayahFrom + 4).clamp(1, suggestion.ayahCount)}';
     });
     await _loadPreview();
+  }
+
+  void _changeType(TaskType type) {
+    if (type == _type) return;
+    setState(() {
+      _type = type;
+      if (type == TaskType.newMaterial) _segmentId = null;
+    });
+    // Poslije ponavljanja na formi ostane već naučen dio, pa se za novo gradivo opet predlaže nastavak.
+    if (type == TaskType.newMaterial && widget.task == null) unawaited(_suggestNext());
   }
 
   void _applyRecommendation(Recommendation r) {
@@ -362,10 +381,7 @@ class _TaskDialogState extends State<TaskDialog> {
                 key: ValueKey(_type),
                 initialValue: _type,
                 items: [for (final t in TaskType.values) DropdownMenuItem(value: t, child: Text(t.label))],
-                onChanged: (v) => setState(() {
-                  _type = v!;
-                  if (_type == TaskType.newMaterial) _segmentId = null;
-                }),
+                onChanged: (v) => _changeType(v!),
               ),
             ),
             LabeledField(

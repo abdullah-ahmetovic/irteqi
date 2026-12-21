@@ -20,7 +20,7 @@ public interface IAppointmentService
     Task<PagedResult<AppointmentResponse>> GetPagedAsync(AppointmentSearchObject search, CancellationToken ct = default);
     Task<AppointmentResponse> GetByIdAsync(int id, CancellationToken ct = default);
     /// <summary>Slobodni slotovi učiteljа prijavljenog učenika za dati dan (fiksni raspored akademije).</summary>
-    Task<List<FreeSlotResponse>> GetFreeSlotsAsync(DateOnly date, CancellationToken ct = default);
+    Task<List<FreeSlotResponse>> GetFreeSlotsAsync(DateOnly date, int? appointmentTypeId, CancellationToken ct = default);
     Task<AppointmentResponse> CreateAsync(AppointmentInsertRequest request, CancellationToken ct = default);
     Task<AppointmentResponse> ConfirmAsync(int id, CancellationToken ct = default);
     Task<AppointmentResponse> RejectAsync(int id, ReasonRequest request, CancellationToken ct = default);
@@ -56,7 +56,7 @@ public class AppointmentService : IAppointmentService
         _clock = clock;
     }
 
-    private static Expression<Func<Appointment, AppointmentResponse>> ToResponse(DateTime cancelLimit) => x => new AppointmentResponse
+    private Expression<Func<Appointment, AppointmentResponse>> ToResponse(DateTime cancelLimit) => x => new AppointmentResponse
     {
         Id = x.Id,
         StudentId = x.StudentId,
@@ -64,6 +64,7 @@ public class AppointmentService : IAppointmentService
         StudentImagePath = x.Student.ImagePath,
         TeacherId = x.TeacherId,
         TeacherName = x.Teacher.FirstName + " " + x.Teacher.LastName,
+        TeacherImagePath = x.Teacher.ImagePath,
         AppointmentTypeId = x.AppointmentTypeId,
         AppointmentTypeName = x.AppointmentType.Name,
         StartAt = x.StartAt,
@@ -72,6 +73,9 @@ public class AppointmentService : IAppointmentService
         StudentNote = x.StudentNote,
         TeacherNote = x.TeacherNote,
         CancelReason = x.CancelReason,
+        CancelledById = _context.StatusChangeLogs
+            .Where(l => l.EntityType == AuditEntityType.Appointment && l.EntityId == x.Id && l.ToStatus == (int)AppointmentStatus.Cancelled)
+            .Select(l => (int?)l.ChangedById).FirstOrDefault(),
         CreatedAt = x.CreatedAt,
         CanStudentCancel = (x.Status == AppointmentStatus.Pending || x.Status == AppointmentStatus.Confirmed) && x.StartAt > cancelLimit,
     };
@@ -113,7 +117,7 @@ public class AppointmentService : IAppointmentService
         await VisibleAppointments().Where(x => x.Id == id).Select(ToResponse(DateTime.UtcNow + MinLeadTime)).FirstOrDefaultAsync(ct)
         ?? throw new NotFoundException("Termin ne postoji ili vam nije dostupan.");
 
-    public async Task<List<FreeSlotResponse>> GetFreeSlotsAsync(DateOnly date, CancellationToken ct = default)
+    public async Task<List<FreeSlotResponse>> GetFreeSlotsAsync(DateOnly date, int? appointmentTypeId, CancellationToken ct = default)
     {
         var studentId = _access.CurrentUserId;
         var enrollment = await _access.GetActiveEnrollmentAsync(studentId, ct)
@@ -121,7 +125,8 @@ public class AppointmentService : IAppointmentService
         var teacherId = enrollment.AssignedTeacherId!.Value;
 
         var now = DateTime.UtcNow;
-        var candidates = await GenerateSlotsAsync(date, ct);
+        var minutes = appointmentTypeId is null ? 0 : (await GetTypeAsync(appointmentTypeId.Value, ct)).DefaultMinutes;
+        var candidates = await GenerateSlotsAsync(date, minutes, ct);
         candidates = candidates.Where(s => s.StartAt >= now + MinLeadTime && s.StartAt <= now.AddDays(MaxDaysAhead)).ToList();
         if (candidates.Count == 0)
             return candidates;
@@ -149,12 +154,11 @@ public class AppointmentService : IAppointmentService
         if (startAt > now.AddDays(MaxDaysAhead))
             throw new UserException("Termin se može zakazati najviše 30 dana unaprijed.");
 
-        var type = await _context.AppointmentTypes.FindAsync([request.AppointmentTypeId], ct)
-            ?? throw new UserException("Odabrani tip termina ne postoji.");
+        var type = await GetTypeAsync(request.AppointmentTypeId, ct);
 
         // Termin mora biti tačno jedan od slotova iz rasporeda akademije za taj dan.
-        var localDate = DateOnly.FromDateTime(_clock.ToLocal(startAt));
-        var slot = (await GenerateSlotsAsync(localDate, ct)).FirstOrDefault(s => s.StartAt == startAt)
+        var localDate = _clock.DateOf(startAt);
+        var slot = (await GenerateSlotsAsync(localDate, type.DefaultMinutes, ct)).FirstOrDefault(s => s.StartAt == startAt)
             ?? throw new UserException("Odabrano vrijeme ne odgovara rasporedu termina akademije.");
 
         // Serializable: dva istovremena zahtjeva za isti slot ne mogu oba proći provjeru preklapanja.
@@ -219,7 +223,7 @@ public class AppointmentService : IAppointmentService
         EnsureOwnTeacher(a);
         if (a.StartAt <= DateTime.UtcNow)
             throw new UserException("Termin koji je već počeo ne može se potvrditi.");
-        return await ChangeAsync(a, AppointmentStatus.Confirmed, null, notifyStudent: true, notifyTeacher: false, ct);
+        return await ChangeAsync(a, AppointmentStatus.Confirmed, null, notifyStudent: true, notifyTeacher: false, ct, "Učitelj je potvrdio termin.");
     }
 
     public async Task<AppointmentResponse> RejectAsync(int id, ReasonRequest request, CancellationToken ct = default)
@@ -262,14 +266,14 @@ public class AppointmentService : IAppointmentService
         if (a.StartAt > DateTime.UtcNow)
             throw new UserException("Termin se može označiti održanim tek nakon početka.");
         a.TeacherNote = request.TeacherNote;
-        return await ChangeAsync(a, AppointmentStatus.Completed, null, notifyStudent: true, notifyTeacher: false, ct);
+        return await ChangeAsync(a, AppointmentStatus.Completed, null, notifyStudent: true, notifyTeacher: false, ct, request.TeacherNote ?? "Termin je održan.");
     }
 
     /// <summary>Zajednički dio svake promjene statusa: state machine + audit, notifikacija druge strane, poruka za e-mail.</summary>
     private async Task<AppointmentResponse> ChangeAsync(Appointment a, AppointmentStatus to, string? reason, bool notifyStudent,
-        bool notifyTeacher, CancellationToken ct)
+        bool notifyTeacher, CancellationToken ct, string? logNote = null)
     {
-        _statusChange.Record(AuditEntityType.Appointment, a.Id, a.Status, to, reason);
+        _statusChange.Record(AuditEntityType.Appointment, a.Id, a.Status, to, reason ?? logNote);
         a.Status = to;
 
         var statusName = StatusNames.Of(to);
@@ -307,8 +311,14 @@ public class AppointmentService : IAppointmentService
             throw new ForbiddenException("Ovo nije vaš termin.");
     }
 
-    /// <summary>Svi mogući slotovi za dan prema rasporedu akademije (lokalno vrijeme → UTC).</summary>
-    private async Task<List<FreeSlotResponse>> GenerateSlotsAsync(DateOnly localDate, CancellationToken ct)
+    private async Task<AppointmentType> GetTypeAsync(int id, CancellationToken ct) =>
+        await _context.AppointmentTypes.FindAsync([id], ct) ?? throw new UserException("Odabrani tip termina ne postoji.");
+
+    /// <summary>
+    /// Svi mogući slotovi za dan prema rasporedu akademije (lokalno vrijeme → UTC). Termin traje koliko i slot, a vrsta termina
+    /// koja traži više vremena (npr. ispit od 30 minuta) zauzima i dio sljedećeg slota.
+    /// </summary>
+    private async Task<List<FreeSlotResponse>> GenerateSlotsAsync(DateOnly localDate, int typeMinutes, CancellationToken ct)
     {
         var blocks = await _context.ScheduleSlots.AsNoTracking()
             .Where(x => x.DayOfWeek == localDate.DayOfWeek)
@@ -318,13 +328,14 @@ public class AppointmentService : IAppointmentService
         var result = new List<FreeSlotResponse>();
         foreach (var block in blocks)
         {
-            for (var t = block.StartTime; t.AddMinutes(block.SlotMinutes) <= block.EndTime && t >= block.StartTime; t = t.AddMinutes(block.SlotMinutes))
+            var duration = Math.Max(block.SlotMinutes, typeMinutes);
+            for (var t = block.StartTime; t >= block.StartTime && (block.EndTime - t).TotalMinutes >= duration && t < block.EndTime; t = t.AddMinutes(block.SlotMinutes))
             {
                 var startUtc = _clock.ToUtc(localDate, t);
                 result.Add(new FreeSlotResponse
                 {
                     StartAt = startUtc,
-                    EndAt = startUtc.AddMinutes(block.SlotMinutes),
+                    EndAt = startUtc.AddMinutes(duration),
                     LocalTime = t.ToString("HH:mm"),
                     ScheduleSlotId = block.Id,
                 });

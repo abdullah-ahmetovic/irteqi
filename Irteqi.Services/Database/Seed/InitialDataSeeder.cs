@@ -9,15 +9,16 @@ namespace Irteqi.Services.Database.Seed;
 
 /// <summary>
 /// Testni podaci za pregled i odbranu (upisuju se samo u praznu bazu):
-/// administrator, 3 učitelja i 16 učenika sa slikama; 12 odobrenih upisa, 3 na čekanju i 1 odbijen;
+/// administrator, 3 učitelja i 18 učenika sa slikama; upisi: 12 odobrenih, 3 na čekanju, 1 odbijen i 1 završen;
 /// planovi sa zadacima u svim statusima, predaje sa kratkim snimcima, ocjene i greške po riječima,
-/// naučeni segmenti sa različitim stanjem ponavljanja, termini u svim statusima, notifikacije i 5 obavijesti.
+/// naučeni segmenti sa različitim stanjem ponavljanja, termini u svim statusima, notifikacije i 6 obavijesti.
 /// Testni nalozi (lozinka „test“): desktop (administrator), ucitelj (učitelj), mobile (učenik).
 /// </summary>
-public class TestDataSeeder
+public class InitialDataSeeder
 {
     public const string TestPassword = "test";
 
+    private const int InactiveStudentIndex = 4;
     private readonly IrteqiDbContext _db;
     private readonly IPasswordHasher<User> _hasher;
     private readonly IFileStorage _storage;
@@ -30,7 +31,7 @@ public class TestDataSeeder
     private readonly List<string> _audio = new();
     private Dictionary<int, Surah> _surahs = new();
 
-    public TestDataSeeder(IrteqiDbContext db, IPasswordHasher<User> hasher, IFileStorage storage, AcademyClock clock)
+    public InitialDataSeeder(IrteqiDbContext db, IPasswordHasher<User> hasher, IFileStorage storage, AcademyClock clock)
     {
         _db = db;
         _hasher = hasher;
@@ -57,7 +58,7 @@ public class TestDataSeeder
         {
             await CreateTeacherAsync("ucitelj", "Haris", "Mehmedović", "Hafiz, vodi hifz-grupu za djecu i omladinu.", "Idžaza u hifzu, Gazi Husrev-begova medresa", 10, 1, ct),
             await CreateTeacherAsync("selma.begic", "Selma", "Begić", "Hafiza, predaje tedžvid djevojčicama.", "Idžaza u hifzu, Fakultet islamskih nauka", 8, 2, ct),
-            await CreateTeacherAsync("tarik.hodzic", "Tarik", "Hodžić", "Imam i hafiz, radi sa odraslim polaznicima.", "Medresa Osman ef. Redžović", 8, 4, ct),
+            await CreateTeacherAsync("tarik.hodzic", "Tarik", "Hodžić", "Imam i hafiz, radi sa odraslim polaznicima.", "Medresa Osman ef. Redžović", 3, 4, ct),
         };
         var studentData = new (string User, string First, string Last, int City, int Level, StudyGoal Goal, int Teacher)[]
         {
@@ -87,6 +88,11 @@ public class TestDataSeeder
             await CreateStudentAsync("ismail.music", "Ismail", "Mušić", 10, 1, StudyGoal.JuzAmma, ct),
         };
         var rejected = await CreateStudentAsync("sara.alic", "Sara", "Alić", 13, 1, StudyGoal.JuzAmma, ct);
+        // Bivša učenica (završeno članstvo, deaktiviran nalog) i blokiran korisnik bez zahtjeva za upis.
+        var former = await CreateStudentAsync("belma.lukic", "Belma", "Lukić", 1, 2, StudyGoal.JuzAmma, ct);
+        former.IsActive = false;
+        var blocked = await CreateStudentAsync("mirza.spahic", "Mirza", "Spahić", 2, 1, StudyGoal.JuzAmma, ct);
+        blocked.IsBlocked = true;
         await _db.SaveChangesAsync(ct);
 
         // --- upisi, naučeno, planovi, zadaci, predaje
@@ -117,7 +123,7 @@ public class TestDataSeeder
             {
                 if (k % 3 == 1) { segments[k].IntervalDays = 3; segments[k].EaseFactor = 2.36m; segments[k].LastRevisedAt = _now.AddDays(-(9 + i)); }
                 if (k % 3 == 2) { segments[k].IntervalDays = 7; segments[k].EaseFactor = 2.6m; segments[k].LastRevisedAt = _now.AddDays(-2); }
-                if (segments[k].LastRevisedAt is { } last) segments[k].NextDueDate = DateOnly.FromDateTime(last).AddDays(segments[k].IntervalDays);
+                if (segments[k].LastRevisedAt is { } last) segments[k].NextDueDate = _clock.DateOf(last).AddDays(segments[k].IntervalDays);
             }
             _db.MemorizedSegments.AddRange(segments);
             await _db.SaveChangesAsync(ct);
@@ -144,6 +150,18 @@ public class TestDataSeeder
         Log(AuditEntityType.Enrollment, rejectedRequest.Id, EnrollmentStatus.Pending, EnrollmentStatus.Rejected, admin.Id,
             rejectedRequest.DecidedAt!.Value, rejectedRequest.RejectionReason);
 
+        var formerRequest = new EnrollmentRequest
+        {
+            StudentId = former.Id, Status = EnrollmentStatus.Completed, CreatedAt = _now.AddDays(-302), DecidedById = admin.Id,
+            DecidedAt = _now.AddDays(-300), AssignedTeacherId = teachers[0].Id,
+        };
+        _db.EnrollmentRequests.Add(formerRequest);
+        await _db.SaveChangesAsync(ct);
+        Log(AuditEntityType.Enrollment, formerRequest.Id, EnrollmentStatus.Pending, EnrollmentStatus.Confirmed, admin.Id,
+            formerRequest.DecidedAt!.Value, $"Dodijeljen učitelj: {teachers[0].FirstName} {teachers[0].LastName}");
+        Log(AuditEntityType.Enrollment, formerRequest.Id, EnrollmentStatus.Confirmed, EnrollmentStatus.Completed, admin.Id,
+            _now.AddDays(-60), "Učenica se preselila u drugi grad.");
+
         await SeedAppointmentsAsync(enrolled, ct);
         await SeedNewsAndNotificationsAsync(admin, teachers[0], enrolled[0].Student, pending, rejected, ct);
 
@@ -159,13 +177,13 @@ public class TestDataSeeder
             _db.Plans.Add(new Plan
             {
                 StudentId = student.Id, TeacherId = teacher.Id, Title = "Prvi plan (završen)", IsArchived = true,
-                StartDate = DateOnly.FromDateTime(_now.AddDays(-90)), EndDate = DateOnly.FromDateTime(_now.AddDays(-45)), CreatedAt = _now.AddDays(-90),
+                StartDate = Today.AddDays(-90), EndDate = Today.AddDays(-45), CreatedAt = _now.AddDays(-90),
             });
         }
         var plan = new Plan
         {
             StudentId = student.Id, TeacherId = teacher.Id, Title = index % 2 == 0 ? "Amme džuz — zimski plan" : "Plan ponavljanja i novog gradiva",
-            StartDate = DateOnly.FromDateTime(_now.AddDays(-30)), EndDate = DateOnly.FromDateTime(_now.AddDays(45)), CreatedAt = _now.AddDays(-30),
+            StartDate = Today.AddDays(-30), EndDate = Today.AddDays(45), CreatedAt = _now.AddDays(-30),
             Note = "Svaki dan 20 minuta ponavljanja prije novog gradiva.",
         };
         _db.Plans.Add(plan);
@@ -181,15 +199,19 @@ public class TestDataSeeder
         await CompletedTaskAsync(plan, teacher, TaskType.NewMaterial, nextSurahs[1], 1, Math.Min(_surahs[nextSurahs[1]].AyahCount, 6), null, today.AddDays(-12), [2, 4 + index % 2], ct);
         // 3) odobreno ponavljanje ranije naučenog segmenta (sa greškama → ostaje u preporukama)
         var revised = segments[0];
-        await CompletedTaskAsync(plan, teacher, TaskType.Revision, revised.SurahId, revised.AyahFrom, revised.AyahTo, revised, today.AddDays(-6), [2 + index % 4], ct);
-        // 4) vraćeno na ponavljanje
-        // kod nekih učenika predaja je stigla nakon roka (oznaka „kasni“)
-        await ReturnedTaskAsync(plan, teacher, nextSurahs[2], index % 3 == 1 ? today.AddDays(-6) : today.AddDays(-3), ct);
-        // 5) predano, čeka pregled učitelja
-        await SubmittedTaskAsync(plan, nextSurahs[3], today.AddDays(2), ct);
+        await CompletedTaskAsync(plan, teacher, TaskType.Revision, revised.SurahId, revised.AyahFrom, revised.AyahTo, revised, today.AddDays(-6), [3 + index % 3], ct);
+        // Jedan učenik zadnjih dana nije ništa predao (filter „Neaktivni duže od 7 dana“).
+        if (index != InactiveStudentIndex)
+        {
+            // 4) vraćeno na ponavljanje; kod nekih učenika predaja je stigla nakon roka (oznaka „kasni“)
+            await ReturnedTaskAsync(plan, teacher, nextSurahs[2], index % 3 == 1 ? today.AddDays(-6) : today.AddDays(-3), ct);
+            // 5) predano, čeka pregled učitelja
+            await SubmittedTaskAsync(plan, nextSurahs[3], index % 4 == 1 ? today.AddDays(-4) : today.AddDays(2), ct);
+        }
         // 6) na čekanju (kod nekih učenika rok je već prošao)
-        var dueOpen = index % 3 == 0 ? today.AddDays(-2) : today.AddDays(5);
-        _db.PlanTasks.Add(NewTask(plan, TaskType.NewMaterial, nextSurahs[4], 1, Math.Min(_surahs[nextSurahs[4]].AyahCount, 5), dueOpen, PlanTaskStatus.Pending, 1));
+        var overdue = index % 3 == 0;
+        _db.PlanTasks.Add(NewTask(plan, TaskType.NewMaterial, nextSurahs[4], 1, Math.Min(_surahs[nextSurahs[4]].AyahCount, 5),
+            overdue ? today.AddDays(-2) : today.AddDays(5), PlanTaskStatus.Pending, overdue ? 7 : 1));
         // 7) otkazano
         var cancelled = NewTask(plan, TaskType.Revision, segments[^1].SurahId, segments[^1].AyahFrom, segments[^1].AyahTo, today.AddDays(-8), PlanTaskStatus.Cancelled, 15);
         cancelled.CancelReason = "Zamijenjeno ponavljanjem na terminu preslušavanja.";
@@ -229,12 +251,12 @@ public class TestDataSeeder
             {
                 StudentId = plan.StudentId, SurahId = surahId, AyahFrom = from, AyahTo = to, Source = SegmentSource.Task,
                 MemorizedAt = task.CompletedAt!.Value, EaseFactor = 2.5m, IntervalDays = 1, LastRevisedAt = task.CompletedAt,
-                NextDueDate = DateOnly.FromDateTime(task.CompletedAt.Value).AddDays(1),
+                NextDueDate = _clock.DateOf(task.CompletedAt.Value).AddDays(1),
             });
         }
         else if (segment is not null)
         {
-            Sm2.ApplyReview(segment, grades[^1], task.CompletedAt!.Value);
+            Sm2.ApplyReview(segment, grades[^1], task.CompletedAt!.Value, _clock.DateOf(task.CompletedAt.Value));
         }
         await _db.SaveChangesAsync(ct);
     }
@@ -255,7 +277,7 @@ public class TestDataSeeder
 
     private async Task SubmittedTaskAsync(Plan plan, int surahId, DateOnly due, CancellationToken ct)
     {
-        var task = NewTask(plan, TaskType.NewMaterial, surahId, 1, Math.Min(_surahs[surahId].AyahCount, 6), due, PlanTaskStatus.Submitted, 5);
+        var task = NewTask(plan, TaskType.NewMaterial, surahId, 1, Math.Min(_surahs[surahId].AyahCount, 6), due, PlanTaskStatus.Submitted, 8);
         _db.PlanTasks.Add(task);
         await _db.SaveChangesAsync(ct);
         var submittedAt = At(_random.Next(0, 3), _random.Next(16, 21));
@@ -263,7 +285,7 @@ public class TestDataSeeder
         Log(AuditEntityType.Task, task.Id, PlanTaskStatus.Pending, PlanTaskStatus.Submitted, plan.StudentId, submittedAt, "Predaja, pokušaj 1");
     }
 
-    private DateOnly Today => DateOnly.FromDateTime(_clock.ToLocal(_now));
+    private DateOnly Today => _clock.DateOf(_now);
 
     /// <summary>Trenutak prije zadanog broja dana, u zadani sat po vremenu akademije (nikad u budućnosti).</summary>
     private DateTime At(int daysAgo, int hour)
@@ -287,7 +309,7 @@ public class TestDataSeeder
             PlanTaskId = task.Id, AttemptNo = attempt, AudioPath = _audio[audioIndex], MimeType = "audio/mp4",
             SizeBytes = new FileInfo(Path.Combine(_assets, "audio", $"snimak-{audioIndex + 1}.m4a")).Length,
             DurationSeconds = 12 + audioIndex * 6, SubmittedAt = submittedAt,
-            IsLate = DateOnly.FromDateTime(_clock.ToLocal(submittedAt)) > task.DueDate,
+            IsLate = _clock.DateOf(submittedAt) > task.DueDate,
             StudentNote = attempt > 1 ? "Ponovio sam dijelove na koje ste ukazali." : null,
         };
         _db.Submissions.Add(submission);
@@ -328,7 +350,7 @@ public class TestDataSeeder
     private async Task SeedAppointmentsAsync(List<(User Student, User Teacher)> enrolled, CancellationToken ct)
     {
         var slots = await _db.ScheduleSlots.AsNoTracking().ToListAsync(ct);
-        var used = new HashSet<(int TeacherId, DateTime Start)>();
+        var minutesByType = await _db.AppointmentTypes.ToDictionaryAsync(t => t.Id, t => t.DefaultMinutes, ct);
 
         // Za svaki dan od −28 do +14 dana koji ima blok u rasporedu, nekoliko termina.
         var counter = 0;
@@ -342,22 +364,27 @@ public class TestDataSeeder
                     var (student, teacher) = enrolled[(counter * 5 + n) % enrolled.Count];
                     var startLocal = block.StartTime.AddMinutes(block.SlotMinutes * ((counter + n * 2) % 4));
                     var start = _clock.ToUtc(day, startLocal);
-                    if (!used.Add((teacher.Id, start)))
+                    // Vrsta termina koja traži više vremena (ispit) traje duže od jednog slota.
+                    var typeId = counter % 6 == 0 ? 2 : 1;
+                    var end = start.AddMinutes(Math.Max(block.SlotMinutes, minutesByType[typeId]));
+                    if (_db.Appointments.Local.Any(a => (a.TeacherId == teacher.Id || a.StudentId == student.Id) && a.StartAt < end && start < a.EndAt))
                         continue;
                     var future = start > _now.AddHours(2);
+                    var isTestStudent = student.Id == enrolled[0].Student.Id;
                     var status = future
-                        ? (counter % 2 == 0 ? AppointmentStatus.Confirmed : AppointmentStatus.Pending)
+                        ? (isTestStudent || counter % 2 == 0 ? AppointmentStatus.Confirmed : AppointmentStatus.Pending)
                         : (counter % 5) switch { 0 => AppointmentStatus.Cancelled, 1 => AppointmentStatus.Rejected, _ => AppointmentStatus.Completed };
-                    // Učenik smije imati najviše 2 aktivna budući termina.
+                    // Učenik smije imati najviše 2 aktivna buduća termina; testni učenik ima jedan, da može odmah zakazati novi.
+                    var maxActive = isTestStudent ? 1 : AppointmentService.MaxActivePerStudent;
                     if (future && _db.Appointments.Local.Count(a => a.StudentId == student.Id && a.StartAt > _now &&
-                            (a.Status == AppointmentStatus.Pending || a.Status == AppointmentStatus.Confirmed)) >= 2)
+                            (a.Status == AppointmentStatus.Pending || a.Status == AppointmentStatus.Confirmed)) >= maxActive)
                         continue;
                     // Zakazano 5 dana ranije, ali nikad u budućnosti (termini za sljedeće sedmice).
                     var created = new[] { start.AddDays(-5), _now.AddDays(-1) }.Min();
                     _db.Appointments.Add(new Appointment
                     {
-                        StudentId = student.Id, TeacherId = teacher.Id, AppointmentTypeId = counter % 6 == 0 ? 2 : 1, ScheduleSlotId = block.Id,
-                        StartAt = start, EndAt = start.AddMinutes(block.SlotMinutes), Status = status, CreatedAt = created,
+                        StudentId = student.Id, TeacherId = teacher.Id, AppointmentTypeId = typeId, ScheduleSlotId = block.Id,
+                        StartAt = start, EndAt = end, Status = status, CreatedAt = created,
                         StudentNote = "Preslušavanje naučenog gradiva.",
                         TeacherNote = status == AppointmentStatus.Completed ? "Preslušano, uredno." : null,
                         CancelReason = status switch
@@ -376,48 +403,82 @@ public class TestDataSeeder
         {
             var actor = a.Status == AppointmentStatus.Cancelled ? a.StudentId : a.TeacherId;
             if (a.Status == AppointmentStatus.Completed)
-                Log(AuditEntityType.Appointment, a.Id, AppointmentStatus.Pending, AppointmentStatus.Confirmed, a.TeacherId, a.CreatedAt.AddHours(5));
+                Log(AuditEntityType.Appointment, a.Id, AppointmentStatus.Pending, AppointmentStatus.Confirmed, a.TeacherId, a.CreatedAt.AddHours(5), "Učitelj je potvrdio termin.");
             Log(AuditEntityType.Appointment, a.Id, a.Status == AppointmentStatus.Completed ? AppointmentStatus.Confirmed : AppointmentStatus.Pending,
-                a.Status, actor, a.Status == AppointmentStatus.Completed ? a.EndAt : a.CreatedAt.AddHours(6), a.CancelReason);
+                a.Status, actor, a.Status == AppointmentStatus.Completed ? a.EndAt : a.CreatedAt.AddHours(6), a.CancelReason ??
+                    (a.Status == AppointmentStatus.Completed ? a.TeacherNote : "Učitelj je potvrdio termin."));
         }
     }
 
     private async Task SeedNewsAndNotificationsAsync(User admin, User teacher, User student, User[] pending, User rejected, CancellationToken ct)
     {
-        var news = new (string Key, string Title, string Content, int DaysAgo)[]
+        var newsData = new (string Key, string Title, string Content, int DaysAgo, bool Published)[]
         {
-            ("upis", "Upis u novu hifz-grupu", "Otvoren je upis u novu grupu za početnike. Zahtjev za upis se šalje kroz mobilnu aplikaciju, a o odluci ćete biti obaviješteni porukom i e-mailom.", 40),
-            ("takmicenje", "Takmičenje u hifzu", "U martu se održava takmičenje u hifzu za tri kategorije: Amme džuz, pet džuzeva i cijeli Kur'an. Prijave primaju učitelji do kraja februara.", 25),
-            ("subota", "Novi termini subotom", "Od ove sedmice preslušavanja su moguća i subotom od 10 do 12 sati. Termin zakažite u aplikaciji najmanje dva sata unaprijed.", 14),
-            ("hatma", "Hatma naših hafiza", "Pozivamo roditelje i učenike na svečanu hatmu dvoje naših hafiza, u petak poslije džume-namaza.", 6),
-            ("ramazan", "Ramazanski program preslušavanja", "Tokom ramazana preslušavanja se održavaju svaki dan poslije ikindije. Raspored će biti objavljen sedmicu prije ramazana.", 1),
+            ("upis", "Upis u novu hifz-grupu", "Otvoren je upis u novu grupu za početnike. Zahtjev za upis se šalje kroz mobilnu aplikaciju, a o odluci ćete biti obaviješteni porukom i e-mailom.", 40, true),
+            ("takmicenje", "Takmičenje u hifzu", "U martu se održava takmičenje u hifzu za tri kategorije: Amme džuz, pet džuzeva i cijeli Kur'an. Prijave primaju učitelji do kraja februara.", 25, true),
+            ("subota", "Novi termini subotom", "Od ove sedmice preslušavanja su moguća i subotom od 10 do 12 sati. Termin zakažite u aplikaciji najmanje dva sata unaprijed.", 14, true),
+            ("hatma", "Hatma naših hafiza", "Pozivamo roditelje i učenike na svečanu hatmu dvoje naših hafiza, u petak poslije džume-namaza.", 6, true),
+            ("ramazan", "Ramazanski program preslušavanja", "Tokom ramazana preslušavanja se održavaju svaki dan poslije ikindije. Raspored će biti objavljen sedmicu prije ramazana.", 1, true),
+            ("praznici", "Raspored tokom praznika", "Tokom praznika nema preslušavanja. Zakazani termini se pomjeraju na prvu narednu sedmicu.", 10, false),
         };
-        foreach (var n in news)
+        var news = new Dictionary<string, News>();
+        foreach (var n in newsData)
         {
-            _db.News.Add(new News
+            news[n.Key] = new News
             {
-                Title = n.Title, Content = n.Content, IsPublished = true, PublishedAt = _now.AddDays(-n.DaysAgo), AuthorId = admin.Id,
+                Title = n.Title, Content = n.Content, IsPublished = n.Published, PublishedAt = _now.AddDays(-n.DaysAgo), AuthorId = admin.Id,
                 ImagePath = await CopyAssetAsync(Path.Combine(_assets, "news", $"{n.Key}.png"), "news", ct),
-            });
+            };
         }
+        _db.News.AddRange(news.Values);
+        await _db.SaveChangesAsync(ct);
 
-        void Notify(int userId, string title, string body, NotificationType type, int hoursAgo, bool read) => _db.Notifications.Add(new Notification
-        {
-            UserId = userId, Title = title, Body = body, Type = type, CreatedAt = _now.AddHours(-hoursAgo), IsRead = read,
-            ReadAt = read ? _now.AddHours(-hoursAgo + 1) : null,
-        });
-        Notify(student.Id, "Upis je odobren", $"Vaš učitelj je {teacher.FirstName} {teacher.LastName}.", NotificationType.Enrollment, 24 * 20, true);
-        Notify(student.Id, "Novi zadatak", "Novo gradivo dodano u vaš plan.", NotificationType.Task, 24 * 5, true);
-        Notify(student.Id, "Vraćeno na ponavljanje", "Ocjena 2/5 — pogledajte označene greške.", NotificationType.Submission, 70, false);
-        Notify(student.Id, "Termin: Potvrđeno", "Preslušavanje kod učitelja je potvrđeno.", NotificationType.Appointment, 20, false);
-        Notify(student.Id, "Nova obavijest", "Ramazanski program preslušavanja", NotificationType.News, 22, false);
-        Notify(teacher.Id, "Nova predaja", "Učenik je predao snimak za pregled.", NotificationType.Submission, 3, false);
-        Notify(teacher.Id, "Novi zahtjev za termin", "Preslušavanje, sljedeće sedmice.", NotificationType.Appointment, 10, false);
-        Notify(teacher.Id, "Novi učenik", "Dodijeljen vam je novi učenik.", NotificationType.Enrollment, 24 * 20, true);
-        foreach (var p in pending)
-            Notify(admin.Id, "Novi zahtjev za upis", $"{p.FirstName} {p.LastName} je poslao/la zahtjev za upis.", NotificationType.Enrollment, 24, false);
-        Notify(admin.Id, "Novi zahtjev za upis", $"{rejected.FirstName} {rejected.LastName} je poslala zahtjev za upis.", NotificationType.Enrollment, 24 * 12, true);
-        Notify(rejected.Id, "Upis je odbijen", "Razlog: grupa za početnike je trenutno popunjena.", NotificationType.Enrollment, 24 * 10, false);
+        // Svaka notifikacija vodi na stvarni zapis na koji se odnosi.
+        var enrollments = _db.EnrollmentRequests.Local.ToDictionary(e => e.StudentId);
+        PlanTask TaskOf(PlanTaskStatus status) => _db.PlanTasks.Local.First(t => t.Plan.StudentId == student.Id && t.Status == status);
+        var newTask = TaskOf(PlanTaskStatus.Pending);
+        var returnedTask = TaskOf(PlanTaskStatus.Returned);
+        var submittedTask = TaskOf(PlanTaskStatus.Submitted);
+        var appointmentTypes = await _db.AppointmentTypes.ToDictionaryAsync(t => t.Id, t => t.Name, ct);
+        var futureAppointments = _db.Appointments.Local.Where(a => a.StartAt > _now).OrderBy(a => a.StartAt).ToList();
+        var confirmed = futureAppointments.FirstOrDefault(a => a.StudentId == student.Id && a.Status == AppointmentStatus.Confirmed);
+        var requested = futureAppointments.FirstOrDefault(a => a.TeacherId == teacher.Id && a.Status == AppointmentStatus.Pending);
+
+        void Notify(int userId, string title, string body, NotificationType type, AuditEntityType linkType, int linkId, DateTime at, bool read) =>
+            _db.Notifications.Add(new Notification
+            {
+                UserId = userId, Title = title, Body = body, Type = type, LinkEntityType = linkType, LinkEntityId = linkId, CreatedAt = at, IsRead = read,
+                ReadAt = read ? new[] { at.AddHours(1), _now }.Min() : null,
+            });
+        string Segment(PlanTask t) => SegmentValidator.Describe(_surahs[t.SurahId].NameBosnian, t.AyahFrom, t.AyahTo);
+
+        Notify(student.Id, "Upis je odobren", $"Vaš učitelj je {teacher.FirstName} {teacher.LastName}.", NotificationType.Enrollment,
+            AuditEntityType.Enrollment, enrollments[student.Id].Id, enrollments[student.Id].DecidedAt!.Value, true);
+        Notify(student.Id, "Novi zadatak", $"Novo gradivo: {Segment(newTask)}, rok {newTask.DueDate:dd.MM.yyyy.}", NotificationType.Task,
+            AuditEntityType.Task, newTask.Id, newTask.CreatedAt, true);
+        var review = _db.Reviews.Local.First(r => r.Submission.PlanTaskId == returnedTask.Id);
+        Notify(student.Id, "Vraćeno na ponavljanje", $"{Segment(returnedTask)}: ocjena {review.Grade}/5, grešaka: {review.Mistakes.Count}.",
+            NotificationType.Submission, AuditEntityType.Task, returnedTask.Id, review.ReviewedAt, false);
+        if (confirmed is not null)
+            Notify(student.Id, "Termin: Potvrđeno", $"{appointmentTypes[confirmed.AppointmentTypeId]}, {_clock.Format(confirmed.StartAt)}: potvrđeno.", NotificationType.Appointment,
+                AuditEntityType.Appointment, confirmed.Id, _now.AddHours(-20), false);
+        Notify(student.Id, "Nova obavijest", news["ramazan"].Title, NotificationType.News, AuditEntityType.News, news["ramazan"].Id,
+            news["ramazan"].PublishedAt, false);
+
+        var submittedAt = _db.Submissions.Local.First(x => x.PlanTaskId == submittedTask.Id).SubmittedAt;
+        Notify(teacher.Id, "Nova predaja", $"{student.FirstName} {student.LastName}: {Segment(submittedTask)} (pokušaj 1)", NotificationType.Submission,
+            AuditEntityType.Task, submittedTask.Id, submittedAt, false);
+        if (requested is not null)
+            Notify(teacher.Id, "Novi zahtjev za termin", $"{requested.Student.FirstName} {requested.Student.LastName}: {appointmentTypes[requested.AppointmentTypeId]}, {_clock.Format(requested.StartAt)}.",
+                NotificationType.Appointment, AuditEntityType.Appointment, requested.Id, _now.AddHours(-10), false);
+        Notify(teacher.Id, "Novi učenik", $"Dodijeljen vam je učenik {student.FirstName} {student.LastName}.", NotificationType.Enrollment,
+            AuditEntityType.Enrollment, enrollments[student.Id].Id, enrollments[student.Id].DecidedAt!.Value, true);
+
+        foreach (var p in pending.Append(rejected))
+            Notify(admin.Id, "Novi zahtjev za upis", $"{p.FirstName} {p.LastName} je poslao/la zahtjev za upis.", NotificationType.Enrollment,
+                AuditEntityType.Enrollment, enrollments[p.Id].Id, enrollments[p.Id].CreatedAt, p == rejected);
+        Notify(rejected.Id, "Upis je odbijen", $"Razlog: {enrollments[rejected.Id].RejectionReason}", NotificationType.Enrollment,
+            AuditEntityType.Enrollment, enrollments[rejected.Id].Id, enrollments[rejected.Id].DecidedAt!.Value, false);
         await _db.SaveChangesAsync(ct);
     }
 

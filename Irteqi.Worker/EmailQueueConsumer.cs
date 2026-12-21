@@ -125,13 +125,3 @@ public sealed class EmailQueueConsumer : BackgroundService
         if (_connection is not null) await _connection.DisposeAsync();
     }
 }
-
-/// <summary>Podaci za RabbitMQ iz .env — isti nazivi varijabli kao u API-ju.</summary>
-public record RabbitMqSettings(string Host, int Port, string User, string Password)
-{
-    public static RabbitMqSettings FromEnvironment() => new(
-        Environment.GetEnvironmentVariable("RABBITMQ_HOST") ?? "localhost",
-        int.Parse(Environment.GetEnvironmentVariable("RABBITMQ_PORT") ?? "5672"),
-        Environment.GetEnvironmentVariable("RABBITMQ_USER") ?? throw new InvalidOperationException("U .env fajlu nedostaje RABBITMQ_USER."),
-        Environment.GetEnvironmentVariable("RABBITMQ_PASSWORD") ?? throw new InvalidOperationException("U .env fajlu nedostaje RABBITMQ_PASSWORD."));
-}

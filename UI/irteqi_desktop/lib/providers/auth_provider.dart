@@ -51,7 +51,7 @@ class AuthProvider with ChangeNotifier {
   }
 
   Future<void> updateImage(UploadFile image) async {
-    _user = User.fromJson(await api.sendForm('PUT', 'Users/${_user!.id}/image', {}, image));
+    _user = User.fromJson(await api.sendForm('PUT', 'Users/me/image', {}, image));
     notifyListeners();
   }
 

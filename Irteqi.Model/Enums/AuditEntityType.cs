@@ -1,9 +1,10 @@
 namespace Irteqi.Model.Enums;
 
-/// <summary>Za koji entitet je upisana promjena statusa.</summary>
+/// <summary>Zapis na koji se odnosi promjena statusa ili notifikacija (News samo za notifikacije).</summary>
 public enum AuditEntityType
 {
     Enrollment = 0,
     Task = 1,
-    Appointment = 2
+    Appointment = 2,
+    News = 3
 }

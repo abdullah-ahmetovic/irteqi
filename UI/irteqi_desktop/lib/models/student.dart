@@ -6,6 +6,7 @@ class StudentOverview {
   StudentOverview({
     required this.id,
     required this.fullName,
+    required this.username,
     this.imagePath,
     required this.levelName,
     required this.goal,
@@ -24,7 +25,7 @@ class StudentOverview {
   });
 
   final int id, memorizedAyahs, openTasks, overdueTasks, dailyMinutes;
-  final String fullName, levelName;
+  final String fullName, username, levelName;
   final String? imagePath, teacherName, goalNote, cityName;
   final StudyGoal goal;
   final DateTime enrolledAt, dateOfBirth;
@@ -37,6 +38,7 @@ class StudentOverview {
   factory StudentOverview.fromJson(Map<String, dynamic> json) => StudentOverview(
         id: json['id'],
         fullName: json['fullName'],
+        username: json['username'],
         imagePath: json['imagePath'],
         levelName: json['levelName'],
         goal: enumByName(StudyGoal.values, json['goal']),

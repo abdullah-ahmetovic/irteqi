@@ -50,13 +50,15 @@ class Review {
     required this.outcome,
     this.comment,
     required this.reviewedAt,
+    required this.teacherId,
     required this.teacherName,
+    this.teacherImagePath,
     required this.mistakes,
   });
 
-  final int grade;
+  final int grade, teacherId;
   final ReviewOutcome outcome;
-  final String? comment;
+  final String? comment, teacherImagePath;
   final DateTime reviewedAt;
   final String teacherName;
   final List<Mistake> mistakes;
@@ -66,7 +68,9 @@ class Review {
         outcome: enumByName(ReviewOutcome.values, json['outcome']),
         comment: json['comment'],
         reviewedAt: parseUtc(json['reviewedAt']),
+        teacherId: json['teacherId'],
         teacherName: json['teacherName'],
+        teacherImagePath: json['teacherImagePath'],
         mistakes: mapList(json['mistakes'], Mistake.fromJson),
       );
 }

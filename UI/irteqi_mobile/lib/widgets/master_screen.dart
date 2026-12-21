@@ -6,6 +6,7 @@ import '../providers/process_providers.dart';
 import '../screens/notifications_screen.dart';
 import '../utils/app_theme.dart';
 import '../utils/navigation.dart';
+import 'dialogs.dart';
 
 /// Okvir svih ekrana poslije prijave: naslov, zvonce i donji meni.
 class MasterScreen extends StatelessWidget {
@@ -32,7 +33,7 @@ class MasterScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Prije odobrenog upisa učenik nema plan ni termine, pa nema ni menija.
+    // Plan i termini su dostupni tek kad je upis odobren.
     final isEnrolled = context.watch<EnrollmentProvider>().isEnrolled;
     return PopScope(
       canPop: confirmLeave == null,
@@ -47,16 +48,19 @@ class MasterScreen extends StatelessWidget {
           actions: [if (showBell) const _NotificationBell(), const SizedBox(width: 6)],
         ),
         body: SafeArea(child: child),
-        bottomNavigationBar: isEnrolled
+        bottomNavigationBar: isEnrolled || !isDetails
             ? DecoratedBox(
                 decoration: const BoxDecoration(border: Border(top: BorderSide(color: AppColors.border))),
                 child: BottomNavigationBar(
                   currentIndex: section.index,
                   onTap: (i) async {
+                    if (!isEnrolled && AppSection.values[i].needsEnrollment) return showInfo(context, AppSection.lockedMessage);
                     if (confirmLeave != null && !await confirmLeave!()) return;
                     if (context.mounted) openSection(context, AppSection.values[i]);
                   },
-                  items: [for (final s in AppSection.values) BottomNavigationBarItem(icon: Icon(s.icon), label: s.label)],
+                  items: [for (final s in AppSection.values) 
+                    BottomNavigationBarItem(icon: Icon(!isEnrolled && s.needsEnrollment ? Icons.lock_outline : s.icon), label: s.label),
+                  ],
                 ),
               )
             : null,

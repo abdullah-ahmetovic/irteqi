@@ -60,6 +60,14 @@ class _NotificationTile extends StatelessWidget {
   const _NotificationTile(this.notification);
   final AppNotification notification;
 
+  Future<void> _markRead(BuildContext context) async {
+    try {
+      await context.read<NotificationProvider>().markRead(notification.id);
+    } catch (e) {
+      if (context.mounted) showError(context, e);
+    }
+  }
+
   Future<void> _open(BuildContext context) async {
     final navigator = Navigator.of(context);
     try {
@@ -95,12 +103,18 @@ class _NotificationTile extends StatelessWidget {
                       Text(n.title, style: TextStyle(fontWeight: n.isRead ? FontWeight.w500 : FontWeight.w700)),
                       Text(n.body, style: const TextStyle(fontSize: 13, color: AppColors.muted)),
                       const SizedBox(height: 3),
-                      Text('${Fmt.relativeDay(n.createdAt)}, ${Fmt.time(n.createdAt)}',
+                      Text(Fmt.dateTime(n.createdAt),
                           style: const TextStyle(fontSize: 12, color: AppColors.faint)),
                     ],
                   ),
                 ),
-                if (!n.isRead) const Icon(Icons.circle, size: 9, color: AppColors.danger),
+                if (!n.isRead)
+                  IconButton(
+                    tooltip: 'Označi pročitano',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => _markRead(context),
+                    icon: const Icon(Icons.mark_email_read_outlined, size: 19, color: AppColors.primary),
+                  ),
               ],
             ),
           ),

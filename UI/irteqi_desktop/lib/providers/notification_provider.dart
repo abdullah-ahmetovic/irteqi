@@ -85,18 +85,35 @@ class NotificationProvider extends BaseProvider<AppNotification> {
         .withAutomaticReconnect()
         .build();
     connection.on('notificationsChanged', (_) => refreshCounters());
+    // Dok veze nije bilo, nešto je moglo stići, pa se poslije ponovnog spajanja brojači osvježavaju.
+    connection.onreconnected(({connectionId}) => refreshCounters());
+    connection.onclose(({error}) {
+      if (identical(_connection, connection)) unawaited(_start(connection));
+    });
     _connection = connection;
-    try {
-      await connection.start();
-    } catch (error) {
-      debugPrint('SignalR veza nije uspostavljena: $error');
+    await _start(connection);
+  }
+
+  /// Ako server nije dostupan, spajanje se ponavlja dok ne uspije ili dok se korisnik ne odjavi.
+  Future<void> _start(HubConnection connection) async {
+    for (var first = true; identical(_connection, connection); first = false) {
+      try {
+        await connection.start();
+        if (!first) await refreshCounters();
+        return;
+      } catch (error) {
+        debugPrint('SignalR veza nije uspostavljena: $error');
+        await Future<void>.delayed(const Duration(seconds: 10));
+      }
     }
   }
 
   @override
   void dispose() {
     _auth.removeListener(_onAuthChanged);
-    unawaited(_connection?.stop());
+    final connection = _connection;
+    _connection = null;
+    unawaited(connection?.stop());
     super.dispose();
   }
 }

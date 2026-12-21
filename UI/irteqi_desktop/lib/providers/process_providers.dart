@@ -93,10 +93,8 @@ class PlanProvider extends BaseCrudProvider<Plan> {
   @override
   Plan fromJson(Map<String, dynamic> json) => Plan.fromJson(json);
 
-  Future<Plan?> getActive(int studentId) async {
-    final result = await get(filter: {'studentId': studentId, 'includeArchived': false}, pageSize: 1);
-    return result.items.firstOrNull;
-  }
+  /// Aktivan plan i raniji (arhivirani) planovi učenika, od najnovijeg.
+  Future<List<Plan>> getForStudent(int studentId) => getAll(filter: {'studentId': studentId, 'includeArchived': true});
 }
 
 class PlanTaskProvider extends BaseCrudProvider<PlanTask> {
@@ -172,6 +170,7 @@ class NewsProvider extends BaseProvider<News> {
         ? await api.sendForm('POST', endpoint, fields, image)
         : await api.sendForm('PUT', '$endpoint/$id', fields, image);
     imageVersion++;
+    if (id == null) insertCount++;
     notifyListeners();
     return fromJson(json);
   }

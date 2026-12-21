@@ -17,10 +17,7 @@ import 'profile_edit_screen.dart';
 
 /// Profil: slika i podaci učenika, podaci o upisu, promjena lozinke i odjava.
 class ProfileScreen extends StatefulWidget {
-  const ProfileScreen({super.key, this.isDetails = false});
-
-  /// Dok učenik nije upisan nema donjeg menija, pa se profil otvara kao podekran.
-  final bool isDetails;
+  const ProfileScreen({super.key});
 
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
@@ -64,7 +61,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     return MasterScreen(
       section: AppSection.profile,
       title: 'Profil',
-      isDetails: widget.isDetails,
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
         children: [

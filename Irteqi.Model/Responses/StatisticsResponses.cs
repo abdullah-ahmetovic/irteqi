@@ -1,12 +1,14 @@
 namespace Irteqi.Model.Responses;
 
-/// <summary>Dashboard učitelja (D1): kartice i graf predaja/prosječne ocjene po danima.</summary>
+/// <summary>Dashboard učitelja: kartice i graf predaja/prosječne ocjene po danima.</summary>
 public class TeacherDashboardResponse
 {
     public int PendingSubmissions { get; set; }
     public int TodayAppointments { get; set; }
     public int ActiveStudents { get; set; }
     public int OverdueTasks { get; set; }
+    /// <summary>Prosječna ocjena predaja u zadnjih 14 dana.</summary>
+    public double? AverageGrade { get; set; }
     public List<DailyActivity> Last14Days { get; set; } = new();
 }
 
@@ -17,7 +19,7 @@ public class DailyActivity
     public double? AverageGrade { get; set; }
 }
 
-/// <summary>Dashboard administratora (D8): kartice i graf upisa po mjesecima.</summary>
+/// <summary>Dashboard administratora: kartice i graf upisa po mjesecima.</summary>
 public class AdminDashboardResponse
 {
     public int ActiveStudents { get; set; }
@@ -34,14 +36,17 @@ public class MonthlyCount
     public int Count { get; set; }
 }
 
-/// <summary>Napredak učenika (M8, tab „Pregled“ na D3).</summary>
+/// <summary>Napredak učenika.</summary>
 public class ProgressResponse
 {
     public int MemorizedAyahs { get; set; }
     public decimal MemorizedPercent { get; set; }
+    /// <summary>Broj sura koje je učenik završio u tekućem mjesecu.</summary>
+    public int SurahsCompletedThisMonth { get; set; }
     public List<JuzProgress> Juzs { get; set; } = new();
     public List<SurahProgress> Surahs { get; set; } = new();
     public List<WeeklyGrade> WeeklyGrades { get; set; } = new();
+    /// <summary>Greške u zadnjih 30 dana.</summary>
     public List<MistakeTypeCount> MistakesByType { get; set; } = new();
 }
 

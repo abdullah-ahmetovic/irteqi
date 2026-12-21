@@ -37,7 +37,7 @@ class _ProgressScreenState extends State<ProgressScreen> {
           _total(p),
           AppCard(title: 'Džuzevi', child: _juzGrid(p.juzs)),
           AppCard(title: 'Prosječna ocjena po sedmicama', child: _grades(p.weeklyGrades)),
-          AppCard(title: 'Greške po tipu', child: _mistakes(p.mistakesByType)),
+          AppCard(title: 'Najčešće greške (30 dana)', child: _mistakes(p.mistakesByType)),
           _surahs(p.surahs),
         ],
       ),
@@ -45,7 +45,7 @@ class _ProgressScreenState extends State<ProgressScreen> {
   }
 
   Widget _total(StudentProgress p) {
-    final finished = p.surahs.where((s) => s.isMemorized).length;
+    final finished = p.surahsCompletedThisMonth;
     return AppCard(
       child: Row(
         children: [
@@ -66,7 +66,7 @@ class _ProgressScreenState extends State<ProgressScreen> {
               children: [
                 Text('${Fmt.number(p.memorizedAyahs)} ${Fmt.plural(p.memorizedAyahs, 'ajet', 'ajeta', 'ajeta')}',
                     style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w700)),
-                Text('naučeno od 6.236 · $finished ${Fmt.plural(finished, 'cijela sura', 'cijele sure', 'cijelih sura')}',
+                Text('naučeno od 6.236 · $finished ${Fmt.plural(finished, 'sura završena', 'sure završene', 'sura završeno')} ovog mjeseca',
                     style: const TextStyle(fontSize: 13, color: AppColors.muted)),
               ],
             ),
@@ -157,7 +157,7 @@ class _ProgressScreenState extends State<ProgressScreen> {
       );
 
   Widget _mistakes(List<MistakeTypeCount> mistakes) {
-    if (mistakes.isEmpty) return const Text('Nema zabilježenih grešaka.', style: TextStyle(color: AppColors.muted));
+    if (mistakes.isEmpty) return const Text('Nema zabilježenih grešaka u zadnjih 30 dana.', style: TextStyle(color: AppColors.muted));
     final highest = mistakes.map((m) => m.count).reduce(max);
     return Column(
       children: [

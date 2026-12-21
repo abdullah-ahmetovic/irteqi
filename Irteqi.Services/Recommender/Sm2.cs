@@ -10,7 +10,7 @@ public static class Sm2
 {
     public const decimal MinEaseFactor = 1.3m;
 
-    public static void ApplyReview(MemorizedSegment segment, int grade, DateTime nowUtc)
+    public static void ApplyReview(MemorizedSegment segment, int grade, DateTime nowUtc, DateOnly today)
     {
         if (grade >= 3)
         {
@@ -30,20 +30,20 @@ public static class Sm2
 
         UpdateEaseFactor(segment, grade);
         segment.LastRevisedAt = nowUtc;
-        segment.NextDueDate = DateOnly.FromDateTime(nowUtc).AddDays(segment.IntervalDays);
+        segment.NextDueDate = today.AddDays(segment.IntervalDays);
     }
 
     /// <summary>
     /// Ponavljanje je vraćeno učeniku. Ocjena manja od 3 vraća razmak na jedan dan, a datum zadnjeg ponavljanja
     /// ostaje isti jer ponavljanje još nije uspješno završeno.
     /// </summary>
-    public static void ApplyReturned(MemorizedSegment segment, int grade, DateTime nowUtc)
+    public static void ApplyReturned(MemorizedSegment segment, int grade, DateOnly today)
     {
         if (grade >= 3)
             return;
         segment.IntervalDays = 1;
         UpdateEaseFactor(segment, grade);
-        segment.NextDueDate = DateOnly.FromDateTime(nowUtc).AddDays(1);
+        segment.NextDueDate = today.AddDays(1);
     }
 
     private static void UpdateEaseFactor(MemorizedSegment segment, int grade)

@@ -7,6 +7,7 @@ using Irteqi.Services.BaseServices;
 using Irteqi.Services.Database;
 using Irteqi.Services.Interfaces;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace Irteqi.Services;
 
@@ -216,7 +217,12 @@ public interface ISurahService : IService<SurahResponse, SurahSearchObject>
 /// <summary>Sure se ne dodaju i ne brišu; mijenjaju se samo bosanski naziv i značenje naziva.</summary>
 public class SurahService : BaseService<SurahResponse, SurahSearchObject, Surah>, ISurahService
 {
-    public SurahService(IrteqiDbContext context) : base(context) { }
+    private readonly IMemoryCache _cache;
+
+    public SurahService(IrteqiDbContext context, IMemoryCache cache) : base(context)
+    {
+        _cache = cache;
+    }
 
     protected override IQueryable<Surah> AddFilter(SurahSearchObject search, IQueryable<Surah> query)
     {
@@ -233,6 +239,7 @@ public class SurahService : BaseService<SurahResponse, SurahSearchObject, Surah>
         surah.NameBosnian = request.NameBosnian;
         surah.Meaning = request.Meaning;
         await Context.SaveChangesAsync(ct);
+        _cache.Remove(StatisticsService.SurahsCacheKey);
         return await GetByIdAsync(id, ct);
     }
 }
@@ -255,11 +262,4 @@ public class AyahService : BaseService<AyahResponse, AyahSearchObject, Ayah>, IA
             query = query.Where(x => x.JuzNumber == search.JuzNumber);
         return query;
     }
-}
-
-public interface IRoleService : IService<RoleResponse, BaseSearchObject> { }
-
-public class RoleService : BaseService<RoleResponse, BaseSearchObject, Role>, IRoleService
-{
-    public RoleService(IrteqiDbContext context) : base(context) { }
 }

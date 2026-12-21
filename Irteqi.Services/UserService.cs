@@ -10,6 +10,7 @@ using Irteqi.Services.Storage;
 using Mapster;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace Irteqi.Services;
 
@@ -26,7 +27,7 @@ public interface IUserService : IService<UserResponse, UserSearchObject>
     Task ChangeMyPasswordAsync(ChangePasswordRequest request, CancellationToken ct = default);
 
     /// <summary>Slika profila: korisnik mijenja svoju, administrator i slike učitelja/administratora.</summary>
-    Task<UserResponse> SetImageAsync(int userId, Stream content, string contentType, long length, CancellationToken ct = default);
+    Task<UserResponse> SetImageAsync(int? id, Stream content, string contentType, long length, CancellationToken ct = default);
     /// <summary>Slika profila uz provjeru prava (vlastita, učitelja i administratora svima, učenika njegovom učitelju i administratoru).</summary>
     Task<(Stream Stream, string MimeType)> OpenImageAsync(int userId, CancellationToken ct = default);
 }
@@ -41,14 +42,16 @@ public class UserService : BaseService<UserResponse, UserSearchObject, User>, IU
     private readonly IPasswordHasher<User> _hasher;
     private readonly IFileStorage _storage;
     private readonly IAccessService _access;
+    private readonly IMemoryCache _cache;
 
     public UserService(IrteqiDbContext context, ICurrentUserService currentUser, IPasswordHasher<User> hasher, IFileStorage storage,
-        IAccessService access) : base(context)
+        IAccessService access, IMemoryCache cache) : base(context)
     {
         _currentUser = currentUser;
         _hasher = hasher;
         _storage = storage;
         _access = access;
+        _cache = cache;
     }
 
     protected override IQueryable<User> AddInclude(IQueryable<User> query) =>
@@ -63,6 +66,8 @@ public class UserService : BaseService<UserResponse, UserSearchObject, User>, IU
             query = query.Where(x => x.UserRoles.Any(r => r.Role.Name == search.Role));
         if (search.IsBlocked.HasValue)
             query = query.Where(x => x.IsBlocked == search.IsBlocked);
+        if (search.IsActive.HasValue)
+            query = query.Where(x => x.IsActive == search.IsActive);
         return query;
     }
 
@@ -151,10 +156,12 @@ public class UserService : BaseService<UserResponse, UserSearchObject, User>, IU
         {
             user.IsActive = false;
             await Context.SaveChangesAsync(ct);
+            _cache.Remove(TokenCache.ActiveUser(id));
             return "Korisnik ima povezane zapise, pa je deaktiviran umjesto brisanja.";
         }
 
-        // Korisnik bez ikakvih zapisa: brišu se i njegove pomoćne stavke.
+        // Korisnik bez ikakvih zapisa: brišu se i njegove pomoćne stavke, sve ili ništa.
+        await using var transaction = await Context.Database.BeginTransactionAsync(ct);
         await Context.Notifications.Where(x => x.UserId == id).ExecuteDeleteAsync(ct);
         await Context.PasswordResetTokens.Where(x => x.UserId == id).ExecuteDeleteAsync(ct);
         await Context.RevokedTokens.Where(x => x.UserId == id).ExecuteDeleteAsync(ct);
@@ -163,6 +170,8 @@ public class UserService : BaseService<UserResponse, UserSearchObject, User>, IU
         if (user.StudentProfile is not null) Context.StudentProfiles.Remove(user.StudentProfile);
         Context.Users.Remove(user);
         await Context.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        _cache.Remove(TokenCache.ActiveUser(id));
         return "Korisnik je obrisan.";
     }
 
@@ -174,6 +183,7 @@ public class UserService : BaseService<UserResponse, UserSearchObject, User>, IU
         // Blokiranom korisniku API odbija i već izdane tokene (provjera pri svakom zahtjevu).
         user.IsBlocked = blocked;
         await Context.SaveChangesAsync(ct);
+        _cache.Remove(TokenCache.ActiveUser(id));
         return await GetByIdAsync(id, ct);
     }
 
@@ -198,8 +208,9 @@ public class UserService : BaseService<UserResponse, UserSearchObject, User>, IU
         await Context.SaveChangesAsync(ct);
     }
 
-    public async Task<UserResponse> SetImageAsync(int userId, Stream content, string contentType, long length, CancellationToken ct = default)
+    public async Task<UserResponse> SetImageAsync(int? id, Stream content, string contentType, long length, CancellationToken ct = default)
     {
+        var userId = id ?? _currentUser.UserId;
         var user = await Context.Users.Include(x => x.UserRoles).ThenInclude(x => x.Role)
             .FirstOrDefaultAsync(x => x.Id == userId, ct) ?? throw new NotFoundException("Korisnik ne postoji.");
         var isSelf = userId == _currentUser.UserId;

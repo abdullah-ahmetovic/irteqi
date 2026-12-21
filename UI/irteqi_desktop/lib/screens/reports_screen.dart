@@ -23,7 +23,7 @@ enum _ReportType {
   final String label, filePrefix;
 }
 
-/// D14 — PDF izvještaji: parametri lijevo, pregled desno, preuzimanje i ispis. PDF pravi API.
+/// PDF izvještaji: parametri lijevo, pregled desno, preuzimanje i ispis. PDF pravi API.
 class ReportsScreen extends StatefulWidget {
   const ReportsScreen({super.key});
 

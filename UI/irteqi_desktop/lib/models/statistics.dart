@@ -10,10 +10,14 @@ class TeacherDashboard {
     required this.activeStudents,
     required this.overdueTasks,
     required this.last14Days,
+    this.averageGrade,
   });
 
   final int pendingSubmissions, todayAppointments, activeStudents, overdueTasks;
   final List<DailyActivity> last14Days;
+
+  /// Prosječna ocjena predaja u zadnjih 14 dana.
+  final double? averageGrade;
 
   factory TeacherDashboard.fromJson(Map<String, dynamic> json) => TeacherDashboard(
         pendingSubmissions: json['pendingSubmissions'],
@@ -21,6 +25,7 @@ class TeacherDashboard {
         activeStudents: json['activeStudents'],
         overdueTasks: json['overdueTasks'],
         last14Days: mapList(json['last14Days'], DailyActivity.fromJson),
+        averageGrade: toDoubleOrNull(json['averageGrade']),
       );
 }
 

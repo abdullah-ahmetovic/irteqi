@@ -10,6 +10,11 @@ public class AcademyClock
         _zone = TimeZoneInfo.FindSystemTimeZoneById(timeZoneId);
     }
 
+    /// <summary>Današnji datum po vremenu akademije (UTC datum kasni do ponoći po lokalnom vremenu).</summary>
+    public DateOnly Today => DateOf(DateTime.UtcNow);
+
+    public DateOnly DateOf(DateTime utc) => DateOnly.FromDateTime(ToLocal(utc));
+
     public DateTime ToUtc(DateOnly date, TimeOnly time) =>
         TimeZoneInfo.ConvertTimeToUtc(date.ToDateTime(time, DateTimeKind.Unspecified), _zone);
 

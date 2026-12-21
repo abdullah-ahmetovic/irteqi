@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/enums.dart';
 import '../models/plan.dart';
-import '../models/submission.dart';
 import '../screens/task_details_screen.dart';
 import '../utils/formatters.dart';
 import '../utils/navigation.dart';
@@ -10,20 +9,17 @@ import 'common.dart';
 
 /// Zadatak u listi: tip, sura i ajeti, rok ili zadnja predaja i status. Klik otvara detalje.
 class TaskRow extends StatelessWidget {
-  const TaskRow(this.task, {super.key, this.latest, this.showType = false});
+  const TaskRow(this.task, {super.key, this.showType = false});
 
   final PlanTask task;
-
-  /// Zadnja predaja ovog zadatka, ako postoji.
-  final Submission? latest;
   final bool showType;
 
   String get _description {
-    final review = latest?.review;
+    final submitted = task.lastSubmittedAt, completed = task.completedAt;
     return switch (task.status) {
-      PlanTaskStatus.submitted when latest != null => 'predano ${Fmt.shortDate(latest!.submittedAt)} u ${Fmt.time(latest!.submittedAt)}',
-      PlanTaskStatus.returned when review != null => 'ocjena ${review.grade}/5 · ponovi predaju',
-      PlanTaskStatus.completed when review != null => 'ocjena ${review.grade}/5 · ${Fmt.shortDate(review.reviewedAt)}',
+      PlanTaskStatus.submitted when submitted != null => 'predano ${Fmt.shortDate(submitted)} u ${Fmt.time(submitted)}',
+      PlanTaskStatus.returned when task.lastGrade != null => 'ocjena ${task.lastGrade}/5 · ponovi predaju',
+      PlanTaskStatus.completed when completed != null => 'ocjena ${task.lastGrade}/5 · ${Fmt.shortDate(completed)}',
       _ => dueText(task.dueDate),
     };
   }

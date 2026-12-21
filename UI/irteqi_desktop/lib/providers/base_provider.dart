@@ -11,6 +11,9 @@ abstract class BaseProvider<T> with ChangeNotifier {
   final ApiClient api;
   final String endpoint;
 
+  /// Broj dodanih zapisa; tabela se poslije dodavanja vraća na prvu stranicu, gdje je novi zapis na vrhu.
+  int insertCount = 0;
+
   T fromJson(Map<String, dynamic> json);
 
   Future<SearchResult<T>> get({Map<String, dynamic>? filter, int page = 0, int pageSize = 10}) async {
@@ -38,6 +41,7 @@ abstract class BaseCrudProvider<T> extends BaseProvider<T> {
 
   Future<T> insert(Map<String, dynamic> request) async {
     final result = fromJson(await api.post(endpoint, request));
+    insertCount++;
     notifyListeners();
     return result;
   }

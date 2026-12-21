@@ -27,6 +27,7 @@ class QuranTextBox extends StatefulWidget {
 
 class _QuranTextBoxState extends State<QuranTextBox> {
   final _scroll = ScrollController();
+  bool _isLonger = false;
 
   @override
   void didUpdateWidget(QuranTextBox old) {
@@ -42,18 +43,37 @@ class _QuranTextBoxState extends State<QuranTextBox> {
   }
 
   @override
-  Widget build(BuildContext context) => ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: widget.maxLines * QuranWords.lineHeight(widget.fontSize)),
-        child: Scrollbar(
-          controller: _scroll,
-          thumbVisibility: true,
-          child: SingleChildScrollView(
-            controller: _scroll,
-            physics: _WholeLinePhysics(QuranWords.lineHeight(widget.fontSize)),
-            padding: const EdgeInsets.only(right: 8),
-            child: QuranWords(ayahs: widget.ayahs, fontSize: widget.fontSize, mistakes: widget.mistakes),
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: widget.maxLines * QuranWords.lineHeight(widget.fontSize)),
+            child: NotificationListener<ScrollMetricsNotification>(
+              onNotification: (n) {
+                final isLonger = n.metrics.maxScrollExtent > 0;
+                if (isLonger != _isLonger) setState(() => _isLonger = isLonger);
+                return false;
+              },
+              child: Scrollbar(
+                controller: _scroll,
+                thumbVisibility: true,
+                child: SingleChildScrollView(
+                  controller: _scroll,
+                  physics: _WholeLinePhysics(QuranWords.lineHeight(widget.fontSize)),
+                  padding: const EdgeInsets.only(right: 8),
+                  child: QuranWords(ayahs: widget.ayahs, fontSize: widget.fontSize, mistakes: widget.mistakes),
+                ),
+              ),
+            ),
           ),
-        ),
+          if (_isLonger)
+            const Padding(
+              padding: EdgeInsets.only(top: 6),
+              child: Text('Prevucite za cijeli tekst.',
+                  textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: AppColors.faint)),
+            ),
+        ],
       );
 }
 

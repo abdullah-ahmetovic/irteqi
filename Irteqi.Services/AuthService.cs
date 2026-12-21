@@ -7,6 +7,7 @@ using Irteqi.Services.Database;
 using Irteqi.Services.Messaging;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace Irteqi.Services;
 
@@ -27,15 +28,18 @@ public interface IAuthService
 public class AuthService : IAuthService
 {
     private const int ResetCodeMinutes = 15;
+    private const int MaxResetAttempts = 5;
     private readonly IrteqiDbContext _context;
     private readonly IPasswordHasher<User> _hasher;
     private readonly IMessagePublisher _publisher;
+    private readonly IMemoryCache _cache;
 
-    public AuthService(IrteqiDbContext context, IPasswordHasher<User> hasher, IMessagePublisher publisher)
+    public AuthService(IrteqiDbContext context, IPasswordHasher<User> hasher, IMessagePublisher publisher, IMemoryCache cache)
     {
         _context = context;
         _hasher = hasher;
         _publisher = publisher;
+        _cache = cache;
     }
 
     public async Task<User> LoginAsync(LoginRequest request, CancellationToken ct = default)
@@ -98,6 +102,7 @@ public class AuthService : IAuthService
             return;
 
         var now = DateTime.UtcNow;
+        await using var transaction = await _context.Database.BeginTransactionAsync(ct);
         // Raniji neiskorišteni kodovi prestaju važiti.
         await _context.PasswordResetTokens.Where(x => x.UserId == user.Id && x.UsedAt == null)
             .ExecuteUpdateAsync(s => s.SetProperty(x => x.UsedAt, now), ct);
@@ -111,6 +116,7 @@ public class AuthService : IAuthService
             ExpiresAt = now.AddMinutes(ResetCodeMinutes),
         });
         await _context.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
 
         await _publisher.PublishAsync(new PasswordResetRequested
         {
@@ -131,8 +137,21 @@ public class AuthService : IAuthService
             .Where(x => x.UserId == user.Id && x.UsedAt == null && x.ExpiresAt > now)
             .OrderByDescending(x => x.CreatedAt)
             .FirstOrDefaultAsync(ct);
-        if (token is null || _hasher.VerifyHashedPassword(user, token.CodeHash, request.Code) == PasswordVerificationResult.Failed)
+        if (token is null)
             throw new UserException(invalid);
+        if (_hasher.VerifyHashedPassword(user, token.CodeHash, request.Code) == PasswordVerificationResult.Failed)
+        {
+            // Šestocifreni kod se ne smije moći pogađati: nakon 5 pogrešnih unosa prestaje važiti.
+            var key = $"reset-attempts:{token.Id}";
+            var attempts = _cache.Get<int>(key) + 1;
+            _cache.Set(key, attempts, TimeSpan.FromMinutes(ResetCodeMinutes));
+            if (attempts >= MaxResetAttempts)
+            {
+                token.UsedAt = now;
+                await _context.SaveChangesAsync(ct);
+            }
+            throw new UserException(invalid);
+        }
 
         token.UsedAt = now;
         user.PasswordHash = _hasher.HashPassword(user, request.NewPassword);
@@ -142,6 +161,7 @@ public class AuthService : IAuthService
     public async Task LogoutAsync(string jti, int userId, DateTime expiresAt, CancellationToken ct = default)
     {
         var now = DateTime.UtcNow;
+        await using var transaction = await _context.Database.BeginTransactionAsync(ct);
         // Usput se brišu opozvani tokeni kojima je ionako istekao rok.
         await _context.RevokedTokens.Where(x => x.ExpiresAt < now).ExecuteDeleteAsync(ct);
         if (!await _context.RevokedTokens.AnyAsync(x => x.Jti == jti, ct))
@@ -149,9 +169,21 @@ public class AuthService : IAuthService
             _context.RevokedTokens.Add(new RevokedToken { Jti = jti, UserId = userId, ExpiresAt = expiresAt });
             await _context.SaveChangesAsync(ct);
         }
+        await transaction.CommitAsync(ct);
+        _cache.Set(TokenCache.Revoked(jti), true, TokenCache.Duration);
     }
 
-    public async Task<bool> IsTokenActiveAsync(string jti, int userId, CancellationToken ct = default) =>
-        !await _context.RevokedTokens.AnyAsync(x => x.Jti == jti, ct) &&
-        await _context.Users.AnyAsync(x => x.Id == userId && x.IsActive && !x.IsBlocked, ct);
+    public async Task<bool> IsTokenActiveAsync(string jti, int userId, CancellationToken ct = default)
+    {
+        var revoked = await _cache.GetOrCreateAsync(TokenCache.Revoked(jti), entry =>
+        {
+            entry.AbsoluteExpirationRelativeToNow = TokenCache.Duration;
+            return _context.RevokedTokens.AnyAsync(x => x.Jti == jti, ct);
+        });
+        return !revoked && await _cache.GetOrCreateAsync(TokenCache.ActiveUser(userId), entry =>
+        {
+            entry.AbsoluteExpirationRelativeToNow = TokenCache.Duration;
+            return _context.Users.AnyAsync(x => x.Id == userId && x.IsActive && !x.IsBlocked, ct);
+        });
+    }
 }

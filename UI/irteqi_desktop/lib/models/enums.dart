@@ -19,7 +19,7 @@ enum EnrollmentStatus {
   pending('Na čekanju', StatusColors.waiting),
   confirmed('Potvrđen', StatusColors.confirmed),
   rejected('Odbijen', StatusColors.rejected),
-  cancelled('Povučen', StatusColors.cancelled),
+  cancelled('Otkazan', StatusColors.cancelled),
   completed('Završen', StatusColors.done);
 
   const EnrollmentStatus(this.label, this.colors);
@@ -76,15 +76,14 @@ enum NotificationType {
   task(Icons.assignment_outlined),
   submission(Icons.mic_none),
   appointment(Icons.calendar_today_outlined),
-  news(Icons.campaign_outlined),
-  system(Icons.info_outline);
+  news(Icons.campaign_outlined);
 
   const NotificationType(this.icon);
   final IconData icon;
 }
 
 /// Na koji zapis vodi notifikacija.
-enum LinkEntityType { enrollment, task, appointment }
+enum LinkEntityType { enrollment, task, appointment, news }
 
 /// Dan u sedmici kako ga šalje API (DayOfWeek kao tekst).
 enum WeekDay {

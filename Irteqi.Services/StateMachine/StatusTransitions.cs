@@ -58,15 +58,13 @@ public static class StatusNames
     public static string Of<TStatus>(TStatus status) where TStatus : struct, Enum => (object)status switch
     {
         EnrollmentStatus.Pending or PlanTaskStatus.Pending or AppointmentStatus.Pending => "Na čekanju",
-        EnrollmentStatus.Confirmed => "Odobreno",
-        AppointmentStatus.Confirmed => "Potvrđeno",
+        EnrollmentStatus.Confirmed or AppointmentStatus.Confirmed => "Potvrđeno",
         EnrollmentStatus.Rejected or AppointmentStatus.Rejected => "Odbijeno",
         EnrollmentStatus.Cancelled or PlanTaskStatus.Cancelled or AppointmentStatus.Cancelled => "Otkazano",
-        EnrollmentStatus.Completed => "Završeno",
+        EnrollmentStatus.Completed or PlanTaskStatus.Completed => "Završeno",
         AppointmentStatus.Completed => "Održano",
         PlanTaskStatus.Submitted => "Predano",
-        PlanTaskStatus.Completed => "Odobreno",
-        PlanTaskStatus.Returned => "Vraćeno na ponavljanje",
+        PlanTaskStatus.Returned => "Vraćeno",
         _ => status.ToString(),
     };
 }

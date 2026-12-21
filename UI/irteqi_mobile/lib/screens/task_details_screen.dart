@@ -89,7 +89,7 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
             const SizedBox(height: 8),
             Text('${task.surahId} · ${task.surahName}, ajeti ${Fmt.ayahRange(task.ayahFrom, task.ayahTo)}',
                 style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-            Text('Rok ${Fmt.date(task.dueDate)}', style: const TextStyle(fontSize: 13, color: AppColors.muted)),
+            Text('Rok ${Fmt.date(task.dueDate)} · zadao ${task.teacherName}', style: const TextStyle(fontSize: 13, color: AppColors.muted)),
             if (task.instructions != null) ...[
               const SizedBox(height: 12),
               InfoBox('Uputa učitelja: ${task.instructions}', icon: Icons.chat_bubble_outline, background: AppColors.accent50),

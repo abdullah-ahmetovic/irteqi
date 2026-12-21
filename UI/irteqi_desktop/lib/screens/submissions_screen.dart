@@ -14,7 +14,7 @@ import '../widgets/master_screen.dart';
 import '../widgets/paged_table.dart';
 import 'submission_review_screen.dart';
 
-/// D5 — snimci koje učenici čekaju da učitelj pregleda (od najstarijeg).
+/// Snimci koje učenici čekaju da učitelj pregleda (od najstarijeg).
 class SubmissionsScreen extends StatefulWidget {
   const SubmissionsScreen({super.key});
 
@@ -114,11 +114,16 @@ class _SubmissionsScreenState extends State<SubmissionsScreen> {
               ),
               TableColumnDef(
                 'Predano',
+                (s) => Text('${Fmt.date(s.submittedAt)} ${Fmt.time(s.submittedAt)}'),
+                flex: 4,
+              ),
+              TableColumnDef(
+                'Rok',
                 (s) => Wrap(spacing: 8, runSpacing: 2, children: [
-                  Text('${Fmt.date(s.submittedAt)} ${Fmt.time(s.submittedAt)}'),
+                  Text(Fmt.shortDate(s.dueDate)),
                   if (s.isLate) const StatusBadge.late('kasni'),
                 ]),
-                flex: 4,
+                flex: 3,
               ),
               TableColumnDef('Pokušaj', (s) => Text('${s.attemptNo}.'), flex: 2),
               TableColumnDef('Trajanje', (s) => Text(Fmt.duration(s.durationSeconds)), flex: 2),

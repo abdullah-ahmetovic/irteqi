@@ -9,4 +9,6 @@ public class BaseSearchObject
     public int? Page { get; set; }
     public int? PageSize { get; set; }
     public bool IncludeTotalCount { get; set; } = true;
+    /// <summary>Tabele na desktopu: najnoviji zapis na vrhu. Bez ovoga vrijedi redoslijed za padajuće liste (npr. gradovi po nazivu).</summary>
+    public bool NewestFirst { get; set; }
 }

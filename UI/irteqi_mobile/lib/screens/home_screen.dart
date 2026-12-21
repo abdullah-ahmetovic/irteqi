@@ -7,7 +7,6 @@ import '../models/news.dart';
 import '../models/plan.dart';
 import '../models/recommendation.dart';
 import '../models/reference.dart';
-import '../models/submission.dart';
 import '../providers/auth_provider.dart';
 import '../providers/notification_provider.dart';
 import '../providers/process_providers.dart';
@@ -26,7 +25,6 @@ import 'recommendations_screen.dart';
 class _HomeData {
   _HomeData({
     required this.tasks,
-    required this.latest,
     required this.recommendations,
     required this.surahs,
     this.nextAppointment,
@@ -34,7 +32,6 @@ class _HomeData {
   });
 
   final List<PlanTask> tasks;
-  final Map<int, Submission> latest;
   final Recommendations recommendations;
   final List<Surah> surahs;
   final Appointment? nextAppointment;
@@ -56,15 +53,13 @@ class HomeScreen extends StatelessWidget {
     final taskProvider = context.read<PlanTaskProvider>();
     final plan = context.read<PlanProvider>().getMine();
     final tasks = plan.then((p) async => p == null ? <PlanTask>[] : await taskProvider.getAll(filter: {'planId': p.id}));
-    final latest = context.read<SubmissionProvider>().getLatestByTask();
     final recommendations = context.read<ProgressProvider>().getRecommendations();
     final surahs = context.read<SurahProvider>().getCached();
     final appointments = context.read<AppointmentProvider>().get(filter: {'upcoming': true});
     final news = context.read<NewsProvider>().get(pageSize: 3);
-    await Future.wait([tasks, latest, recommendations, surahs, appointments, news]);
+    await Future.wait([tasks, recommendations, surahs, appointments, news]);
     return _HomeData(
       tasks: await tasks,
-      latest: await latest,
       recommendations: await recommendations,
       surahs: await surahs,
       nextAppointment: (await appointments).items.where((a) => a.isActive).firstOrNull,
@@ -116,7 +111,7 @@ class HomeScreen extends StatelessWidget {
                   : 'Nemate zadataka za danas. Sljedeći: ${next.range}, ${TaskRow.dueText(next.dueDate)}',
               style: const TextStyle(color: AppColors.muted),
             )
-          : Column(children: [for (final t in data.today) TaskRow(t, latest: data.latest[t.id], showType: true)]),
+          : Column(children: [for (final t in data.today) TaskRow(t, showType: true)]),
     );
   }
 

@@ -28,11 +28,13 @@ public class MemorizedSegmentService : IMemorizedSegmentService
 {
     private readonly IrteqiDbContext _context;
     private readonly IAccessService _access;
+    private readonly AcademyClock _clock;
 
-    public MemorizedSegmentService(IrteqiDbContext context, IAccessService access)
+    public MemorizedSegmentService(IrteqiDbContext context, IAccessService access, AcademyClock clock)
     {
         _context = context;
         _access = access;
+        _clock = clock;
     }
 
     public async Task<PagedResult<MemorizedSegmentResponse>> GetPagedAsync(MemorizedSegmentSearchObject search, CancellationToken ct = default)
@@ -72,7 +74,7 @@ public class MemorizedSegmentService : IMemorizedSegmentService
             .Where(x => x.StudentId == studentId && x.SurahId == task.SurahId)
             .ToListAsync(ct);
         foreach (var segment in CoveredBy(task, sameSurah))
-            Sm2.ApplyReturned(segment, grade, DateTime.UtcNow);
+            Sm2.ApplyReturned(segment, grade, _clock.Today);
     }
 
     /// <summary>Segmenti na koje se odnosi zadatak ponavljanja: segment iz zadatka ili svi koje raspon pokriva.</summary>
@@ -92,7 +94,7 @@ public class MemorizedSegmentService : IMemorizedSegmentService
         if (task.Type == TaskType.Revision)
         {
             foreach (var segment in CoveredBy(task, sameSurah))
-                Sm2.ApplyReview(segment, grade, now);
+                Sm2.ApplyReview(segment, grade, now, _clock.Today);
             return;
         }
 
@@ -112,7 +114,7 @@ public class MemorizedSegmentService : IMemorizedSegmentService
                 IntervalDays = 1,
                 // Upravo je proučeno učitelju, pa se računa kao prvo ponavljanje: sljedeće sutra.
                 LastRevisedAt = now,
-                NextDueDate = DateOnly.FromDateTime(now).AddDays(1),
+                NextDueDate = _clock.Today.AddDays(1),
             });
             return;
         }
@@ -124,16 +126,17 @@ public class MemorizedSegmentService : IMemorizedSegmentService
         target.EaseFactor = touching.Min(x => x.EaseFactor);
         target.IntervalDays = 1;
         target.LastRevisedAt = now;
-        target.NextDueDate = DateOnly.FromDateTime(now).AddDays(1);
+        target.NextDueDate = _clock.Today.AddDays(1);
         target.MemorizedAt = now;
         target.Source = SegmentSource.Task;
 
         // Ostali spojeni segmenti nestaju; zadaci koji su ih referencirali prelaze na spojeni segment.
-        foreach (var merged in touching.Skip(1))
-        {
-            await _context.PlanTasks.Where(x => x.MemorizedSegmentId == merged.Id)
-                .ExecuteUpdateAsync(s => s.SetProperty(x => x.MemorizedSegmentId, target.Id), ct);
-            _context.MemorizedSegments.Remove(merged);
-        }
+        var merged = touching.Skip(1).ToList();
+        if (merged.Count == 0)
+            return;
+        var mergedIds = merged.Select(x => x.Id).ToList();
+        await _context.PlanTasks.Where(x => x.MemorizedSegmentId != null && mergedIds.Contains(x.MemorizedSegmentId.Value))
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.MemorizedSegmentId, target.Id), ct);
+        _context.MemorizedSegments.RemoveRange(merged);
     }
 }

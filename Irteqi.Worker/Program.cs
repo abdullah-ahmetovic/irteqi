@@ -1,3 +1,4 @@
+using Irteqi.Model.Messages;
 using Irteqi.Worker;
 using Irteqi.Worker.Email;
 
