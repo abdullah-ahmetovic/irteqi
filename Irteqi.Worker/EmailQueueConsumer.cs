@@ -105,6 +105,7 @@ public sealed class EmailQueueConsumer : BackgroundService
             try
             {
                 _connection = await factory.CreateConnectionAsync("irteqi-worker", ct);
+                LogConnectionChanges(_connection);
                 _channel = await _connection.CreateChannelAsync(cancellationToken: ct);
                 _logger.LogInformation("Worker je spojen na RabbitMQ ({Host}:{Port}).", _settings.Host, _settings.Port);
                 return;
@@ -116,6 +117,27 @@ public sealed class EmailQueueConsumer : BackgroundService
                 delay = TimeSpan.FromSeconds(Math.Min(delay.TotalSeconds * 2, 30));
             }
         }
+    }
+
+    /// <summary>Biblioteka se poslije prekida sama ponovo spaja; ovdje se u log upisuje zašto e-mailovi u međuvremenu ne idu.</summary>
+    private void LogConnectionChanges(IConnection connection)
+    {
+        connection.ConnectionShutdownAsync += (_, args) =>
+        {
+            if (args.Initiator != ShutdownInitiator.Application)
+                _logger.LogWarning("Veza sa RabbitMQ-om je prekinuta: {Reason}. Worker se ponovo spaja.", args.ReplyText);
+            return Task.CompletedTask;
+        };
+        connection.ConnectionRecoveryErrorAsync += (_, args) =>
+        {
+            _logger.LogWarning("Ponovno spajanje na RabbitMQ nije uspjelo: {Message}", args.Exception.Message);
+            return Task.CompletedTask;
+        };
+        connection.RecoverySucceededAsync += (_, _) =>
+        {
+            _logger.LogInformation("Worker je ponovo spojen na RabbitMQ.");
+            return Task.CompletedTask;
+        };
     }
 
     public override async Task StopAsync(CancellationToken cancellationToken)

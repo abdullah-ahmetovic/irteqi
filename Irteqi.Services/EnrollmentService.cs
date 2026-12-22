@@ -141,6 +141,8 @@ public class EnrollmentService : IEnrollmentService
         var today = _clock.Today;
         if (request.DateOfBirth > today.AddYears(-5) || request.DateOfBirth < today.AddYears(-100))
             throw new UserException("Datum rođenja nije ispravan (učenik mora imati najmanje 5 godina).");
+        if (request.Goal == StudyGoal.SelectedSurahs && string.IsNullOrWhiteSpace(request.GoalNote))
+            throw new UserException("Upišite koje sure želite naučiti.", nameof(request.GoalNote));
         if (!await _context.Levels.AnyAsync(x => x.Id == request.LevelId, ct))
             throw new UserException("Odabrani nivo ne postoji.");
         if (!await _context.Cities.AnyAsync(x => x.Id == request.CityId, ct))
@@ -285,6 +287,11 @@ public class EnrollmentService : IEnrollmentService
         await using var transaction = await _context.Database.BeginTransactionAsync(ct);
         var enrollment = await _context.EnrollmentRequests.Include(x => x.Student).Include(x => x.AssignedTeacher)
             .FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw new NotFoundException("Zahtjev za upis ne postoji.");
+
+        // Predan zadatak se ne može otkazati, a poslije završetka članstva ga učitelj više ne bi mogao ocijeniti.
+        if (await _context.PlanTasks.AnyAsync(x => x.Plan.StudentId == enrollment.StudentId && !x.Plan.IsArchived &&
+                x.Status == PlanTaskStatus.Submitted, ct))
+            throw new UserException("Učenik ima predaju koja čeka pregled. Članstvo se može završiti kad je učitelj ocijeni.");
 
         _statusChange.Record(AuditEntityType.Enrollment, id, enrollment.Status, EnrollmentStatus.Completed, request.Reason);
         enrollment.Status = EnrollmentStatus.Completed;

@@ -153,17 +153,16 @@ class _SubmissionResultScreenState extends State<SubmissionResultScreen> {
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Row(
         children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2),
-            decoration: BoxDecoration(color: m.color.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(20)),
-            child: Text(m.typeName, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: m.color)),
-          ),
-          const SizedBox(width: 10),
           Expanded(
             child: Wrap(
               crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 6,
+              spacing: 8,
               children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2),
+                  decoration: BoxDecoration(color: m.color.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(20)),
+                  child: Text(m.typeName, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: m.color)),
+                ),
                 Text(place, style: const TextStyle(fontSize: 12.5)),
                 if (ayah != null)
                   Text(ayah.words[m.wordIndex], textDirection: TextDirection.rtl, style: quranStyle(20)),

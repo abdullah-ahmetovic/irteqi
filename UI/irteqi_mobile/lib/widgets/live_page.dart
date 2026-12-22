@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../models/json_helpers.dart';
+import '../providers/api_client.dart';
 import 'common.dart';
 import 'dialogs.dart';
 
@@ -73,7 +74,7 @@ class _LivePageState<T> extends State<LivePage<T>> {
           if (_error != null)
             loaded == null
                 ? _LoadError(_error!, onRetry: _load)
-                : Padding(padding: const EdgeInsets.only(bottom: 14), child: ErrorBox(_error.toString())),
+                : Padding(padding: const EdgeInsets.only(bottom: 14), child: ErrorBox(errorText(_error!))),
           if (loaded != null) ...widget.builder(loaded.data),
         ],
       ),
@@ -185,7 +186,7 @@ class _LoadError extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => EmptyState(
-        error.toString(),
+        errorText(error),
         icon: Icons.cloud_off_outlined,
         action: OutlinedButton(onPressed: onRetry, child: const Text('Pokušaj ponovo')),
       );

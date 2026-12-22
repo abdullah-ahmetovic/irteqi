@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../models/json_helpers.dart';
 import '../models/enums.dart';
 import '../models/reference.dart';
+import '../providers/api_client.dart';
 import '../providers/base_provider.dart';
 import '../providers/reference_providers.dart';
 import '../utils/app_theme.dart';
@@ -159,6 +160,7 @@ const _muted = TextStyle(color: AppColors.muted);
 /// Polja forme za grad; koristi ih i dugme „+“ na formi korisnika.
 Future<List<FieldSpec>> cityFields(BuildContext context, [City? city]) async {
   final countries = await context.read<CountryProvider>().getAll();
+  if (countries.isEmpty) throw ApiException('Prvo dodajte državu, pa onda grad.');
   return [
     FieldSpec('name', 'Naziv', initial: city?.name),
     FieldSpec('countryId', 'Država', kind: FieldKind.select, initial: city?.countryId, options: {for (final c in countries) c.id: c.name}),
@@ -195,8 +197,12 @@ class _CrudTab<T> extends StatefulWidget {
 class _CrudTabState<T> extends State<_CrudTab<T>> {
   String _text = '';
   String? _selected;
+  bool _opening = false;
 
   Future<void> _edit([T? item]) async {
+    // Forma se otvara tek kad stignu podaci za padajuće liste, pa dvostruki klik ne smije otvoriti dvije.
+    if (_opening) return;
+    _opening = true;
     try {
       final fields = await widget.fields(item);
       if (!mounted) return;
@@ -211,6 +217,8 @@ class _CrudTabState<T> extends State<_CrudTab<T>> {
       if (saved == true && mounted) showSuccess(context, 'Podatak je sačuvan.');
     } catch (e) {
       if (mounted) showError(context, e);
+    } finally {
+      _opening = false;
     }
   }
 

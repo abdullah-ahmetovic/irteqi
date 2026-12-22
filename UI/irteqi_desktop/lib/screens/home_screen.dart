@@ -15,8 +15,9 @@ import '../widgets/appointment_actions.dart';
 import '../widgets/bar_chart_view.dart';
 import '../widgets/common.dart';
 import '../widgets/master_screen.dart';
+import '../widgets/overdue_tasks_dialog.dart';
 import 'appointments_screen.dart';
-import 'students_screen.dart';
+import 'student_profile_screen.dart';
 import 'submission_review_screen.dart';
 
 /// Početni ekran zavisi od uloge prijavljenog korisnika.
@@ -57,16 +58,25 @@ class _TeacherHomeState extends State<_TeacherHome> {
         _data = _load();
       });
 
-  Future<(TeacherDashboard, List<Submission>, List<Appointment>)> _load() {
-    final today = DateTime.now();
+  Future<(TeacherDashboard, List<Submission>, List<Appointment>)> _load() async {
+    final today = Fmt.apiDate(DateTime.now());
     // Tri nezavisna zahtjeva idu istovremeno.
+    final stats = context.read<DashboardProvider>().teacher();
+    final pending = context.read<SubmissionProvider>().get(filter: {'onlyPending': true}, pageSize: 5);
+    final appointments = _appointments.getAll(filter: {'from': today, 'to': today});
+    await Future.wait([stats, pending, appointments]);
     return (
-      context.read<DashboardProvider>().teacher(),
-      context.read<SubmissionProvider>().get(filter: {'onlyPending': true}, pageSize: 5).then((r) => r.items),
-      _appointments
-          .getAll(filter: {'from': Fmt.apiDate(today), 'to': Fmt.apiDate(today)})
-          .then((all) => all.where((a) => a.status != AppointmentStatus.rejected && a.status != AppointmentStatus.cancelled).toList()),
-    ).wait;
+      await stats,
+      (await pending).items,
+      (await appointments).where((a) => a.status != AppointmentStatus.rejected && a.status != AppointmentStatus.cancelled).toList(),
+    );
+  }
+
+  Future<void> _showOverdueTasks() async {
+    final studentId = await showDialog<int>(context: context, builder: (_) => const OverdueTasksDialog());
+    if (studentId == null || !mounted) return;
+    await openDetails(context, StudentProfileScreen(studentId: studentId));
+    if (mounted) _refresh();
   }
 
   @override
@@ -110,7 +120,7 @@ class _TeacherHomeState extends State<_TeacherHome> {
                   label: '${Fmt.plural(stats.overdueTasks, 'zadatak', 'zadatka', 'zadataka')} sa isteklim rokom',
                   color: AppColors.danger,
                   background: AppColors.danger50,
-                  onTap: () => openScreen(context, const StudentsScreen(onlyOverdue: true)),
+                  onTap: _showOverdueTasks,
                 ),
               ]),
               const SizedBox(height: 18),
@@ -239,15 +249,31 @@ class _AdminHome extends StatefulWidget {
 
 class _AdminHomeState extends State<_AdminHome> {
   late Future<(AdminDashboard, List<Teacher>)> _data;
+  late final _appointments = context.read<AppointmentProvider>();
 
   @override
   void initState() {
     super.initState();
     _data = _load();
+    _appointments.addListener(_refresh);
   }
 
-  Future<(AdminDashboard, List<Teacher>)> _load() =>
-      (context.read<DashboardProvider>().admin(), context.read<TeacherProvider>().getAll()).wait;
+  @override
+  void dispose() {
+    _appointments.removeListener(_refresh);
+    super.dispose();
+  }
+
+  void _refresh() => setState(() {
+        _data = _load();
+      });
+
+  Future<(AdminDashboard, List<Teacher>)> _load() async {
+    final stats = context.read<DashboardProvider>().admin();
+    final teachers = context.read<TeacherProvider>().getAll();
+    await Future.wait([stats, teachers]);
+    return (await stats, await teachers);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -257,9 +283,7 @@ class _AdminHomeState extends State<_AdminHome> {
       subtitle: 'Pregled akademije',
       child: FutureView(
         future: _data,
-        onRetry: () => setState(() {
-          _data = _load();
-        }),
+        onRetry: _refresh,
         builder: (data) {
           final (stats, teachers) = data;
           return Column(

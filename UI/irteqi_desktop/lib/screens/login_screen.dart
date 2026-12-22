@@ -16,18 +16,15 @@ class LoginScreen extends StatefulWidget {
   State<LoginScreen> createState() => _LoginScreenState();
 }
 
-class _LoginScreenState extends State<LoginScreen> {
-  final _formKey = GlobalKey<FormState>();
+class _LoginScreenState extends State<LoginScreen> with FormSubmit {
   final _username = TextEditingController();
   final _password = TextEditingController();
-  bool _busy = false;
   bool _hidePassword = true;
-  String? _error;
 
   @override
   void initState() {
     super.initState();
-    _error = context.read<AuthProvider>().message;
+    error = context.read<AuthProvider>().message;
   }
 
   @override
@@ -37,23 +34,7 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
-  Future<void> _login() async {
-    if (_busy || !_formKey.currentState!.validate()) return;
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      await context.read<AuthProvider>().login(_username.text.trim(), _password.text);
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _busy = false;
-          _error = e.toString();
-        });
-      }
-    }
-  }
+  Future<void> _login() => submit(() => context.read<AuthProvider>().login(_username.text.trim(), _password.text));
 
   @override
   Widget build(BuildContext context) {
@@ -94,7 +75,7 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Widget _form() => Form(
-        key: _formKey,
+        key: formKey,
         autovalidateMode: AutovalidateMode.onUserInteractionIfError,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -105,7 +86,7 @@ class _LoginScreenState extends State<LoginScreen> {
             const SizedBox(height: 4),
             const Text('Za učitelje i administratore akademije.', style: TextStyle(color: AppColors.muted)),
             const SizedBox(height: 22),
-            if (_error != null) ...[ErrorBox(_error!), const SizedBox(height: 16)],
+            if (error != null) ...[ErrorBox(error!), const SizedBox(height: 16)],
             LabeledField(
               label: 'Korisničko ime',
               required: true,
@@ -137,7 +118,7 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
             ),
             const SizedBox(height: 22),
-            SubmitButton(label: 'Prijavi se', busy: _busy, onPressed: _login),
+            SubmitButton(label: 'Prijavi se', busy: busy, onPressed: _login),
             const SizedBox(height: 8),
             TextButton(
               onPressed: () => showDialog(context: context, builder: (_) => const _ResetPasswordDialog()),
@@ -156,15 +137,15 @@ class _ResetPasswordDialog extends StatefulWidget {
   State<_ResetPasswordDialog> createState() => _ResetPasswordDialogState();
 }
 
-class _ResetPasswordDialogState extends State<_ResetPasswordDialog> {
-  final _formKey = GlobalKey<FormState>();
+class _ResetPasswordDialogState extends State<_ResetPasswordDialog> with FormSubmit {
   final _email = TextEditingController();
   final _code = TextEditingController();
   final _password = TextEditingController();
   final _confirm = TextEditingController();
   bool _codeSent = false;
-  bool _busy = false;
-  String? _error;
+
+  @override
+  Set<String> get errorFields => const {'code', 'newPassword'};
 
   @override
   void dispose() {
@@ -174,28 +155,25 @@ class _ResetPasswordDialogState extends State<_ResetPasswordDialog> {
     super.dispose();
   }
 
-  Future<void> _submit() async {
-    if (!_formKey.currentState!.validate()) return;
-    final auth = context.read<AuthProvider>();
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      if (_codeSent) {
-        await auth.resetPassword(_email.text.trim(), _code.text.trim(), _password.text, _confirm.text);
-        if (!mounted) return;
-        showSuccess(context, 'Lozinka je promijenjena. Prijavite se novom lozinkom.');
-        Navigator.pop(context);
-      } else {
-        await auth.forgotPassword(_email.text.trim());
-        if (mounted) setState(() => _codeSent = true);
-      }
-    } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
+  Future<void> _sendCode() async {
+    final sent = await submit(() => context.read<AuthProvider>().forgotPassword(_email.text.trim()));
+    if (sent && mounted) setState(() => _codeSent = true);
+  }
+
+  /// Ispravan e-mail je već unesen, pa se šalje bez provjere ostalih polja.
+  Future<void> _resendCode() async {
+    final sent = await submit(() => context.read<AuthProvider>().forgotPassword(_email.text.trim()), validate: false);
+    if (!sent || !mounted) return;
+    _code.clear();
+    showSuccess(context, 'Novi kod je poslan. Prethodni više ne važi.');
+  }
+
+  Future<void> _setPassword() async {
+    final changed = await submit(() =>
+        context.read<AuthProvider>().resetPassword(_email.text.trim(), _code.text.trim(), _password.text, _confirm.text));
+    if (!changed || !mounted) return;
+    showSuccess(context, 'Lozinka je promijenjena. Prijavite se novom lozinkom.');
+    Navigator.pop(context);
   }
 
   @override
@@ -203,13 +181,14 @@ class _ResetPasswordDialogState extends State<_ResetPasswordDialog> {
     return AppDialog(
       title: 'Zaboravljena lozinka',
       width: 440,
-      error: _error,
+      error: error,
       actions: [
         OutlinedButton(onPressed: () => Navigator.pop(context), child: const Text('Odustani')),
-        SubmitButton(label: _codeSent ? 'Postavi lozinku' : 'Pošalji kod', busy: _busy, onPressed: _submit),
+        if (_codeSent) OutlinedButton(onPressed: busy ? null : _resendCode, child: const Text('Pošalji novi kod')),
+        SubmitButton(label: _codeSent ? 'Postavi lozinku' : 'Pošalji kod', busy: busy, onPressed: _codeSent ? _setPassword : _sendCode),
       ],
       child: Form(
-        key: _formKey,
+        key: formKey,
         autovalidateMode: AutovalidateMode.onUserInteractionIfError,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -227,6 +206,7 @@ class _ResetPasswordDialogState extends State<_ResetPasswordDialog> {
               const SizedBox(height: 14),
               LabeledField(
                 label: 'Kod iz e-maila',
+                error: fieldError('code'),
                 required: true,
                 child: TextFormField(
                   controller: _code,
@@ -236,6 +216,7 @@ class _ResetPasswordDialogState extends State<_ResetPasswordDialog> {
               ),
               LabeledField(
                 label: 'Nova lozinka',
+                error: fieldError('newPassword'),
                 required: true,
                 child: TextFormField(controller: _password, obscureText: true, validator: Validators.password),
               ),

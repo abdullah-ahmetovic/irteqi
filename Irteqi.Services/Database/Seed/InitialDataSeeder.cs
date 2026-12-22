@@ -28,7 +28,7 @@ public class InitialDataSeeder
     private readonly string _assets = Path.Combine(AppContext.BaseDirectory, "Database", "Seed", "Assets");
 
     private readonly Dictionary<string, Role> _roles = new();
-    private readonly List<string> _audio = new();
+    private readonly List<SeedAudio> _audio = new();
     private Dictionary<int, Surah> _surahs = new();
 
     public InitialDataSeeder(IrteqiDbContext db, IPasswordHasher<User> hasher, IFileStorage storage, AcademyClock clock)
@@ -48,7 +48,7 @@ public class InitialDataSeeder
             _roles[role.Name] = role;
         _surahs = await _db.Surahs.AsNoTracking().ToDictionaryAsync(s => s.Id, ct);
         foreach (var file in Directory.GetFiles(Path.Combine(_assets, "audio"), "*.m4a").Order())
-            _audio.Add(await CopyAssetAsync(file, "audio", ct));
+            _audio.Add(await LoadAudioAsync(file, ct));
 
         await using var transaction = await _db.Database.BeginTransactionAsync(ct);
 
@@ -303,12 +303,13 @@ public class InitialDataSeeder
 
     private async Task<Submission> SubmissionAsync(PlanTask task, int attempt, DateTime submittedAt, CancellationToken ct)
     {
-        var audioIndex = _random.Next(_audio.Count);
+        // Učenje te sure ako postoji, inače testni ton (isti zadatak uvijek dobija isti).
+        var tones = _audio.Where(a => a.SurahId is null).ToList();
+        var audio = _audio.FirstOrDefault(a => a.SurahId == task.SurahId) ?? tones[(task.SurahId + attempt) % tones.Count];
         var submission = new Submission
         {
-            PlanTaskId = task.Id, AttemptNo = attempt, AudioPath = _audio[audioIndex], MimeType = "audio/mp4",
-            SizeBytes = new FileInfo(Path.Combine(_assets, "audio", $"snimak-{audioIndex + 1}.m4a")).Length,
-            DurationSeconds = 12 + audioIndex * 6, SubmittedAt = submittedAt,
+            PlanTaskId = task.Id, AttemptNo = attempt, AudioPath = audio.Path, MimeType = "audio/mp4",
+            SizeBytes = audio.SizeBytes, DurationSeconds = audio.Seconds, SubmittedAt = submittedAt,
             IsLate = _clock.DateOf(submittedAt) > task.DueDate,
             StudentNote = attempt > 1 ? "Ponovio sam dijelove na koje ste ukazali." : null,
         };
@@ -458,16 +459,16 @@ public class InitialDataSeeder
             AuditEntityType.Task, newTask.Id, newTask.CreatedAt, true);
         var review = _db.Reviews.Local.First(r => r.Submission.PlanTaskId == returnedTask.Id);
         Notify(student.Id, "Vraćeno na ponavljanje", $"{Segment(returnedTask)}: ocjena {review.Grade}/5, grešaka: {review.Mistakes.Count}.",
-            NotificationType.Submission, AuditEntityType.Task, returnedTask.Id, review.ReviewedAt, false);
+            NotificationType.Submission, AuditEntityType.Submission, review.SubmissionId, review.ReviewedAt, false);
         if (confirmed is not null)
             Notify(student.Id, "Termin: Potvrđeno", $"{appointmentTypes[confirmed.AppointmentTypeId]}, {_clock.Format(confirmed.StartAt)}: potvrđeno.", NotificationType.Appointment,
                 AuditEntityType.Appointment, confirmed.Id, _now.AddHours(-20), false);
         Notify(student.Id, "Nova obavijest", news["ramazan"].Title, NotificationType.News, AuditEntityType.News, news["ramazan"].Id,
             news["ramazan"].PublishedAt, false);
 
-        var submittedAt = _db.Submissions.Local.First(x => x.PlanTaskId == submittedTask.Id).SubmittedAt;
+        var submission = _db.Submissions.Local.First(x => x.PlanTaskId == submittedTask.Id);
         Notify(teacher.Id, "Nova predaja", $"{student.FirstName} {student.LastName}: {Segment(submittedTask)} (pokušaj 1)", NotificationType.Submission,
-            AuditEntityType.Task, submittedTask.Id, submittedAt, false);
+            AuditEntityType.Submission, submission.Id, submission.SubmittedAt, false);
         if (requested is not null)
             Notify(teacher.Id, "Novi zahtjev za termin", $"{requested.Student.FirstName} {requested.Student.LastName}: {appointmentTypes[requested.AppointmentTypeId]}, {_clock.Format(requested.StartAt)}.",
                 NotificationType.Appointment, AuditEntityType.Appointment, requested.Id, _now.AddHours(-10), false);
@@ -528,6 +529,14 @@ public class InitialDataSeeder
         return user;
     }
 
+    /// <summary>Naziv fajla je „broj sure_trajanje u sekundama“ (npr. 114_18.m4a), a za testni ton „ton_12.m4a“.</summary>
+    private async Task<SeedAudio> LoadAudioAsync(string file, CancellationToken ct)
+    {
+        var parts = Path.GetFileNameWithoutExtension(file).Split('_');
+        int? surahId = int.TryParse(parts[0], out var id) ? id : null;
+        return new SeedAudio(surahId, await CopyAssetAsync(file, "audio", ct), new FileInfo(file).Length, int.Parse(parts[1]));
+    }
+
     private async Task<string> CopyAssetAsync(string path, string folder, CancellationToken ct)
     {
         await using var stream = File.OpenRead(path);
@@ -541,4 +550,6 @@ public class InitialDataSeeder
             EntityType = type, EntityId = id, FromStatus = Convert.ToInt32(from), ToStatus = Convert.ToInt32(to),
             ChangedById = by, ChangedAt = at, Reason = reason,
         });
+
+    private record SeedAudio(int? SurahId, string Path, long SizeBytes, int Seconds);
 }

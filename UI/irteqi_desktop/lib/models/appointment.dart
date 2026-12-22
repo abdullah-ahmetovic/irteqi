@@ -9,6 +9,7 @@ class Appointment {
     this.studentImagePath,
     required this.teacherId,
     required this.teacherName,
+    this.teacherImagePath,
     required this.typeName,
     required this.startAt,
     required this.endAt,
@@ -22,7 +23,7 @@ class Appointment {
   final int id, studentId, teacherId;
   final int? cancelledById;
   final String studentName, teacherName, typeName;
-  final String? studentImagePath, studentNote, teacherNote, cancelReason;
+  final String? studentImagePath, teacherImagePath, studentNote, teacherNote, cancelReason;
   final DateTime startAt, endAt;
   final AppointmentStatus status;
 
@@ -52,6 +53,7 @@ class Appointment {
         studentImagePath: json['studentImagePath'],
         teacherId: json['teacherId'],
         teacherName: json['teacherName'],
+        teacherImagePath: json['teacherImagePath'],
         typeName: json['appointmentTypeName'],
         startAt: parseUtc(json['startAt']),
         endAt: parseUtc(json['endAt']),

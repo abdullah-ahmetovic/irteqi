@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../providers/api_client.dart';
 import '../utils/app_theme.dart';
 import '../utils/validators.dart';
 import 'form_fields.dart';
@@ -189,7 +190,7 @@ class _ActionDialogState extends State<_ActionDialog> {
       if (mounted) {
         setState(() {
           _busy = false;
-          _error = e.toString();
+          _error = errorText(e);
         });
       }
     }
@@ -232,24 +233,33 @@ class _ActionDialogState extends State<_ActionDialog> {
   }
 }
 
-/// Zajedničko za sve ekrane sa unosom: provjera polja, slanje i greška sa API-ja iznad forme.
+/// Zajedničko za sve ekrane sa unosom: provjera polja, slanje i greška sa API-ja.
+/// Greška koja se odnosi na polje ([errorFields]) stoji ispod njega, a ostale iznad forme.
 mixin FormSubmit<T extends StatefulWidget> on State<T> {
   final formKey = GlobalKey<FormState>();
   bool busy = false;
   String? error;
+  ApiException? _fieldError;
+
+  /// Polja ispod kojih ekran prikazuje grešku sa API-ja.
+  Set<String> get errorFields => const {};
+
+  String? fieldError(String field) => _fieldError?.field == field ? _fieldError!.message : null;
 
   /// Vraća true kad je unos ispravan i radnja uspjela.
-  Future<bool> submit(Future<void> Function() action) async {
-    if (busy || !formKey.currentState!.validate()) return false;
+  Future<bool> submit(Future<void> Function() action, {bool validate = true}) async {
+    if (busy || (validate && !formKey.currentState!.validate())) return false;
     setState(() {
       busy = true;
-      error = null;
+      error = _fieldError = null;
     });
     try {
       await action();
       return true;
     } catch (e) {
-      if (mounted) setState(() => error = e.toString());
+      if (mounted) {
+        setState(() => e is ApiException && errorFields.contains(e.field) ? _fieldError = e : error = errorText(e));
+      }
       return false;
     } finally {
       if (mounted) setState(() => busy = false);
@@ -259,7 +269,7 @@ mixin FormSubmit<T extends StatefulWidget> on State<T> {
 
 void showSuccess(BuildContext context, String message) => _showSnack(context, message, AppColors.primaryDark, Icons.check_circle_outline);
 
-void showError(BuildContext context, Object error) => _showSnack(context, error.toString(), AppColors.danger, Icons.error_outline);
+void showError(BuildContext context, Object error) => _showSnack(context, errorText(error), AppColors.danger, Icons.error_outline);
 
 void showInfo(BuildContext context, String message) => _showSnack(context, message, AppColors.primaryDark, Icons.info_outline);
 

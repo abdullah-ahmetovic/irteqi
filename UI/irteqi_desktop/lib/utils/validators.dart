@@ -34,7 +34,7 @@ class Validators {
 
   static String? password(String? value) {
     if (value == null || value.isEmpty) return 'Lozinka je obavezna.';
-    return value.length < 8 ? 'Lozinka mora imati najmanje 8 znakova.' : null;
+    return value.length < 8 || value.length > 100 ? 'Lozinka mora imati od 8 do 100 znakova.' : null;
   }
 
   static String? passwordConfirm(String? value, String password) {

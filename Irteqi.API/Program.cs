@@ -117,6 +117,9 @@ builder.Services
         };
     });
 builder.Services.AddAuthorization();
+// Desktop i mobilna aplikacija ne koriste preglednik; iz preglednika su dozvoljene samo adrese iz CORS_ORIGINS.
+builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
+    .WithOrigins(EnvironmentSettings.Required("CORS_ORIGINS").Split(',')).AllowAnyHeader().AllowAnyMethod()));
 builder.Services.AddSignalR();
 
 // Enumi (statusi, uloge klijenta) se šalju kao tekst, npr. "Pending", a ne kao broj.
@@ -163,6 +166,7 @@ using (var scope = app.Services.CreateScope())
 app.UseSwagger();
 app.UseSwaggerUI();
 
+app.UseCors();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();

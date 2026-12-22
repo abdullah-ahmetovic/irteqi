@@ -1,3 +1,4 @@
+using System.Data;
 using System.Linq.Expressions;
 using Irteqi.Model;
 using Irteqi.Model.Enums;
@@ -113,10 +114,11 @@ public class PlanTaskService : IPlanTaskService
         await _access.EnsureTeacherOfStudentAsync(plan.StudentId, ct);
         if (plan.IsArchived)
             throw new UserException("Zadaci se dodaju samo u aktivni plan.");
-        var surah = await ValidateAsync(request, plan.StudentId, excludeTaskId: null, ct);
 
-        // Zadatak i notifikacija učeniku se snimaju zajedno.
-        await using var transaction = await _context.Database.BeginTransactionAsync(ct);
+        // Zadatak i notifikacija učeniku se snimaju zajedno. Serializable: dva istovremena zahtjeva ne mogu oba proći
+        // provjeru da učenik već ima otvoren zadatak za isti raspon.
+        await using var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+        var surah = await ValidateAsync(request, plan.StudentId, existing: null, ct);
         var task = new PlanTask
         {
             PlanId = plan.Id,
@@ -159,7 +161,8 @@ public class PlanTaskService : IPlanTaskService
         await _access.EnsureTeacherOfStudentAsync(task.Plan.StudentId, ct);
         if (task.Status != PlanTaskStatus.Pending)
             throw new UserException("Uređivati se može samo zadatak koji još nije predan.");
-        await ValidateAsync(request, task.Plan.StudentId, excludeTaskId: id, ct);
+        await using var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+        await ValidateAsync(request, task.Plan.StudentId, task, ct);
 
         task.Type = request.Type!.Value;
         task.SurahId = request.SurahId;
@@ -169,6 +172,7 @@ public class PlanTaskService : IPlanTaskService
         task.Instructions = request.Instructions;
         task.MemorizedSegmentId = request.Type == TaskType.Revision ? request.MemorizedSegmentId : null;
         await _context.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
         return await GetByIdAsync(id, ct);
     }
 
@@ -253,10 +257,11 @@ public class PlanTaskService : IPlanTaskService
 
     private DateOnly Today => _clock.Today;
 
-    private async Task<Surah> ValidateAsync(PlanTaskUpsertRequest request, int studentId, int? excludeTaskId, CancellationToken ct)
+    private async Task<Surah> ValidateAsync(PlanTaskUpsertRequest request, int studentId, PlanTask? existing, CancellationToken ct)
     {
         var surah = await SegmentValidator.EnsureValidAsync(_context, request.SurahId, request.AyahFrom, request.AyahTo, ct);
-        if (request.DueDate < Today)
+        // Kod izmjene (npr. samo upute) rok koji je već istekao smije ostati isti.
+        if (request.DueDate < Today && request.DueDate != existing?.DueDate)
             throw new UserException("Rok ne može biti u prošlosti.");
 
         if (request.Type == TaskType.Revision && request.MemorizedSegmentId.HasValue)
@@ -268,8 +273,9 @@ public class PlanTaskService : IPlanTaskService
         }
 
         // Duplikat: otvoren zadatak istog tipa sa preklapajućim rasponom iste sure za istog učenika.
+        var existingId = existing?.Id;
         var duplicate = await _context.PlanTasks.AnyAsync(x =>
-            x.Id != excludeTaskId && x.Plan.StudentId == studentId && !x.Plan.IsArchived && x.Type == request.Type && x.SurahId == request.SurahId &&
+            x.Id != existingId && x.Plan.StudentId == studentId && !x.Plan.IsArchived && x.Type == request.Type && x.SurahId == request.SurahId &&
             OpenStatuses.Contains(x.Status) && x.AyahFrom <= request.AyahTo && request.AyahFrom <= x.AyahTo, ct);
         if (duplicate)
             throw new UserException("Učenik već ima otvoren zadatak istog tipa za preklapajući raspon ove sure.");

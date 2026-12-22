@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../models/enums.dart';
+import '../providers/api_client.dart';
 import '../providers/auth_provider.dart';
 import '../utils/app_theme.dart';
 
@@ -330,7 +331,7 @@ class FutureView<T> extends StatelessWidget {
       builder: (context, snapshot) {
         if (snapshot.hasError) {
           return EmptyState(
-            snapshot.error.toString(),
+            errorText(snapshot.error!),
             icon: Icons.cloud_off_outlined,
             action: OutlinedButton(onPressed: onRetry, child: const Text('Pokušaj ponovo')),
           );

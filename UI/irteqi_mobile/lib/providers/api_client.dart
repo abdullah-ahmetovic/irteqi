@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 
@@ -10,13 +10,24 @@ import '../utils/config.dart';
 
 /// Greška sa API-ja sa porukom za korisnika.
 class ApiException implements Exception {
-  ApiException(this.message, {this.statusCode});
+  ApiException(this.message, {this.statusCode, this.field});
 
   final String message;
   final int? statusCode;
 
+  /// Polje na koje se greška odnosi (npr. „username“), ako ga je API naveo.
+  final String? field;
+
   @override
   String toString() => message;
+}
+
+/// Tekst greške za korisnika. Ostale greške (disk, štampač, zvuk) imaju tehnički opis, pa on ide samo u konzolu.
+String errorText(Object error) {
+  if (error is String) return error;
+  if (error is ApiException) return error.message;
+  debugPrint('Neočekivana greška: $error');
+  return 'Došlo je do neočekivane greške. Pokušajte ponovo.';
 }
 
 /// Fajl za slanje (snimak ili slika profila).
@@ -34,8 +45,8 @@ class ApiClient {
 
   static const _timeout = Duration(seconds: 30);
 
-  /// Slanje snimka na sporoj mobilnoj vezi traje duže od običnog zahtjeva.
-  static const _uploadTimeout = Duration(minutes: 5);
+  /// Slanje i preuzimanje snimka na sporoj mobilnoj vezi traje duže od običnog zahtjeva.
+  static const _fileTimeout = Duration(minutes: 5);
 
   final http.Client _client;
   String? token;
@@ -65,7 +76,7 @@ class ApiClient {
 
   /// Preuzimanje fajla (snimak).
   Future<Uint8List> getBytes(String path, {Map<String, dynamic>? query}) async {
-    final response = await _send(http.Request('GET', uri(path, query)));
+    final response = await _send(http.Request('GET', uri(path, query)), timeout: _fileTimeout);
     return response.bodyBytes;
   }
 
@@ -86,7 +97,7 @@ class ApiClient {
         filename: file.name,
         contentType: MediaType.parse(file.mimeType),
       ));
-    return _decode(await _send(request, timeout: _uploadTimeout));
+    return _decode(await _send(request, timeout: _fileTimeout));
   }
 
   Future<dynamic> _sendJson(String method, String path, {Object? body, Map<String, dynamic>? query}) async {
@@ -113,29 +124,35 @@ class ApiClient {
 
     if (response.statusCode >= 200 && response.statusCode < 300) return response;
     if (response.statusCode == 401 && token != null) onUnauthorized?.call();
-    throw ApiException(_errorMessage(response), statusCode: response.statusCode);
+    throw _apiError(response);
   }
 
   dynamic _decode(http.Response response) =>
       response.bodyBytes.isEmpty ? null : jsonDecode(utf8.decode(response.bodyBytes));
 
   /// API vraća { "errors": { "polje": ["poruka"] } } — sve poruke se spajaju u jedan tekst.
-  String _errorMessage(http.Response response) {
+  ApiException _apiError(http.Response response) {
     try {
       final errors = (_decode(response) as Map<String, dynamic>)['errors'] as Map<String, dynamic>;
       final messages = errors.values.expand((e) => List<String>.from(e as List)).toSet();
-      if (messages.isNotEmpty) return messages.join('\n');
+      if (messages.isNotEmpty) {
+        return ApiException(messages.join('\n'), statusCode: response.statusCode, field: errors.length == 1 ? _fieldName(errors.keys.first) : null);
+      }
     } catch (_) {
       // Odgovor bez tijela ili bez poznatog formata — koristi se opšta poruka ispod.
     }
-    return switch (response.statusCode) {
+    final message = switch (response.statusCode) {
       401 => 'Prijava je istekla. Prijavite se ponovo.',
       403 => 'Nemate pravo na ovu radnju.',
       404 => 'Traženi zapis ne postoji.',
       413 => 'Fajl je prevelik.',
       _ => 'Došlo je do greške (${response.statusCode}). Pokušajte ponovo.',
     };
+    return ApiException(message, statusCode: response.statusCode);
   }
+
+  /// „Email“ (provjera modela na API-ju) i „email“ (poslovno pravilo) su isto polje.
+  static String _fieldName(String key) => key.isEmpty ? key : key[0].toLowerCase() + key.substring(1);
 }
 
 /// Forma koja usput broji poslane bajtove, da se prikaže napredak slanja.

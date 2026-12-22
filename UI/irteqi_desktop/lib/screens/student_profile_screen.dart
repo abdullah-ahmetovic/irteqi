@@ -76,18 +76,18 @@ class _StudentProfileScreenState extends State<StudentProfileScreen> with Single
   Future<_ProfileData> _load() async {
     final students = context.read<StudentProvider>();
     final id = widget.studentId;
-    final (student, segments, progress, recommendations, plans) = await (
-      students.getById(id),
-      context.read<MemorizedSegmentProvider>().getAll(filter: {'studentId': id}),
-      students.getProgress(id),
-      students.getRecommendations(id),
-      _plans.getForStudent(id),
-    ).wait;
+    final student = students.getById(id);
+    final segments = context.read<MemorizedSegmentProvider>().getAll(filter: {'studentId': id});
+    final progress = students.getProgress(id);
+    final recommendations = students.getRecommendations(id);
+    final allPlans = _plans.getForStudent(id);
+    await Future.wait([student, segments, progress, recommendations, allPlans]);
+    final plans = await allPlans;
     return (
-      student: student,
-      segments: segments,
-      progress: progress,
-      recommendations: recommendations,
+      student: await student,
+      segments: await segments,
+      progress: await progress,
+      recommendations: await recommendations,
       plan: plans.where((p) => !p.isArchived).firstOrNull,
       archivedPlans: plans.where((p) => p.isArchived).toList(),
     );
@@ -523,7 +523,7 @@ class _AppointmentsTabState extends State<_AppointmentsTab> {
     return PagedTable<Appointment>(
       filter: _status,
       refreshOn: provider,
-      load: (page, size) => provider.get(filter: {'studentId': widget.studentId, 'status': _status?.apiName}, page: page, pageSize: size),
+      load: (page, size) => provider.get(filter: {'studentId': widget.studentId, 'status': _status?.apiName, 'newestFirst': true}, page: page, pageSize: size),
       emptyText: _status == null ? 'Učenik nema zakazanih termina.' : 'Nema termina za odabrani status.',
       columns: [
         TableColumnDef('Datum i vrijeme', (a) => Text(Fmt.dateTime(a.startAt), style: const TextStyle(fontWeight: FontWeight.w600)), flex: 3),

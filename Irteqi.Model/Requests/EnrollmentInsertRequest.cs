@@ -3,7 +3,7 @@ using Irteqi.Model.Enums;
 
 namespace Irteqi.Model.Requests;
 
-/// <summary>Upitnik za upis (mobilna aplikacija, M1).</summary>
+/// <summary>Upitnik za upis (mobilna aplikacija).</summary>
 public class EnrollmentInsertRequest
 {
     [Required(ErrorMessage = "Datum rođenja je obavezan.")]

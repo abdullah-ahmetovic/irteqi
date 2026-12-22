@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../models/reference.dart';
+import '../providers/api_client.dart';
 import '../providers/auth_provider.dart';
 import '../providers/reference_providers.dart';
 import '../utils/app_theme.dart';
@@ -19,8 +20,7 @@ class ProfileDialog extends StatefulWidget {
   State<ProfileDialog> createState() => _ProfileDialogState();
 }
 
-class _ProfileDialogState extends State<ProfileDialog> {
-  final _formKey = GlobalKey<FormState>();
+class _ProfileDialogState extends State<ProfileDialog> with FormSubmit {
   late final AuthProvider _auth = context.read<AuthProvider>();
   late final _firstName = TextEditingController(text: _auth.user!.firstName);
   late final _lastName = TextEditingController(text: _auth.user!.lastName);
@@ -32,8 +32,9 @@ class _ProfileDialogState extends State<ProfileDialog> {
   late int? _cityId = _auth.user!.cityId;
   List<City> _cities = [];
   bool _changePassword = false;
-  bool _busy = false;
-  String? _error;
+
+  @override
+  Set<String> get errorFields => const {'email', 'phone', 'oldPassword', 'newPassword'};
 
   @override
   void initState() {
@@ -54,7 +55,7 @@ class _ProfileDialogState extends State<ProfileDialog> {
       final cities = await context.read<CityProvider>().getAll();
       if (mounted) setState(() => _cities = cities);
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (mounted) setState(() => error = errorText(e));
     }
   }
 
@@ -63,19 +64,14 @@ class _ProfileDialogState extends State<ProfileDialog> {
       final image = await ImagePickerHelper.pick();
       if (image == null) return;
       await _auth.updateImage(image);
-      if (mounted) setState(() => _error = null);
+      if (mounted) setState(() => error = null);
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (mounted) setState(() => error = errorText(e));
     }
   }
 
   Future<void> _save() async {
-    if (!_formKey.currentState!.validate()) return;
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
+    final saved = await submit(() async {
       await _auth.updateProfile({
         'firstName': _firstName.text.trim(),
         'lastName': _lastName.text.trim(),
@@ -85,17 +81,10 @@ class _ProfileDialogState extends State<ProfileDialog> {
       });
       // Lozinka na kraju: ako stara nije tačna, dovoljno je ispraviti je i ponovo spremiti.
       if (_changePassword) await _auth.changePassword(_oldPassword.text, _newPassword.text, _confirm.text);
-      if (!mounted) return;
-      showSuccess(context, 'Profil je sačuvan.');
-      Navigator.pop(context);
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _busy = false;
-          _error = e.toString();
-        });
-      }
-    }
+    });
+    if (!saved || !mounted) return;
+    showSuccess(context, 'Profil je sačuvan.');
+    Navigator.pop(context);
   }
 
   @override
@@ -105,13 +94,13 @@ class _ProfileDialogState extends State<ProfileDialog> {
     return AppDialog(
       title: 'Moj profil',
       width: 640,
-      error: _error,
+      error: error,
       actions: [
         OutlinedButton(onPressed: () => Navigator.pop(context), child: const Text('Odustani')),
-        SubmitButton(label: 'Spremi izmjene', busy: _busy, onPressed: _save),
+        SubmitButton(label: 'Spremi izmjene', busy: busy, onPressed: _save),
       ],
       child: Form(
-        key: _formKey,
+        key: formKey,
         autovalidateMode: AutovalidateMode.onUserInteractionIfError,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -147,9 +136,15 @@ class _ProfileDialogState extends State<ProfileDialog> {
             ),
             const SizedBox(height: 14),
             FieldRow(
-              LabeledField(label: 'E-mail', required: true, child: TextFormField(controller: _email, validator: Validators.email)),
+              LabeledField(
+                label: 'E-mail',
+                required: true,
+                error: fieldError('email'),
+                child: TextFormField(controller: _email, validator: Validators.email),
+              ),
               LabeledField(
                 label: 'Telefon',
+                error: fieldError('phone'),
                 child: TextFormField(
                   controller: _phone,
                   validator: Validators.phone,
@@ -178,6 +173,7 @@ class _ProfileDialogState extends State<ProfileDialog> {
             if (_changePassword) ...[
               LabeledField(
                 label: 'Stara lozinka',
+                error: fieldError('oldPassword'),
                 required: true,
                 child: TextFormField(
                   controller: _oldPassword,
@@ -189,6 +185,7 @@ class _ProfileDialogState extends State<ProfileDialog> {
               FieldRow(
                 LabeledField(
                   label: 'Nova lozinka',
+                  error: fieldError('newPassword'),
                   required: true,
                   child: TextFormField(controller: _newPassword, obscureText: true, validator: Validators.password),
                 ),

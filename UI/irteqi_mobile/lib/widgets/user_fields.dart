@@ -29,8 +29,11 @@ class UserFormData {
 }
 
 class UserFields extends StatelessWidget {
-  const UserFields(this.data, {super.key});
+  const UserFields(this.data, {super.key, required this.fieldError});
   final UserFormData data;
+
+  /// Greška sa API-ja za polje (npr. e-mail koji već ima nalog).
+  final String? Function(String field) fieldError;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -61,6 +64,7 @@ class UserFields extends StatelessWidget {
           const SizedBox(height: 14),
           LabeledField(
             label: 'E-mail',
+            error: fieldError('email'),
             required: true,
             child: TextFormField(
               controller: data.email,
@@ -73,6 +77,7 @@ class UserFields extends StatelessWidget {
           const SizedBox(height: 14),
           LabeledField(
             label: 'Telefon',
+            error: fieldError('phone'),
             child: TextFormField(
               controller: data.phone,
               keyboardType: TextInputType.phone,

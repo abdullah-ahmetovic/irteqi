@@ -1,6 +1,7 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
+using Irteqi.Model;
 using Irteqi.Services.Database;
 using Microsoft.IdentityModel.Tokens;
 
@@ -18,18 +19,15 @@ public class JwtSettings
 
     public static JwtSettings FromEnvironment()
     {
-        static string Get(string name) => Environment.GetEnvironmentVariable(name)
-            ?? throw new InvalidOperationException($"U .env fajlu nedostaje {name}.");
-
-        var key = Get("JWT_KEY");
+        var key = EnvironmentSettings.Required("JWT_KEY");
         if (key.Length < 32)
             throw new InvalidOperationException("JWT_KEY mora imati najmanje 32 znaka.");
         return new JwtSettings
         {
             Key = key,
-            Issuer = Get("JWT_ISSUER"),
-            Audience = Get("JWT_AUDIENCE"),
-            ExpiresHours = int.Parse(Get("JWT_EXPIRES_HOURS")),
+            Issuer = EnvironmentSettings.Required("JWT_ISSUER"),
+            Audience = EnvironmentSettings.Required("JWT_AUDIENCE"),
+            ExpiresHours = int.Parse(EnvironmentSettings.Required("JWT_EXPIRES_HOURS")),
         };
     }
 }

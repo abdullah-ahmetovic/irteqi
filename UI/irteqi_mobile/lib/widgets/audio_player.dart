@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../providers/api_client.dart';
 import '../utils/app_theme.dart';
 import '../utils/formatters.dart';
 
@@ -63,7 +64,8 @@ class AudioController with ChangeNotifier {
       await _player.setSource(DeviceFileSource(_path!));
       isReady = true;
     } catch (e) {
-      error = 'Snimak se ne može učitati. $e';
+      debugPrint('Snimak: $e');
+      error = 'Snimak se ne može učitati. ${e is ApiException ? e.message : 'Fajl nije ispravan ili ga uređaj ne podržava.'}';
     }
     _notify();
   }

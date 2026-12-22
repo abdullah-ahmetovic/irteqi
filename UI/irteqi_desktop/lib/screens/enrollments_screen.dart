@@ -260,6 +260,7 @@ class _EnrollmentDetailsState extends State<_EnrollmentDetails> {
                     SelectOption(
                       t.id,
                       t.fullName,
+                      leading: UserAvatar(userId: t.id, name: t.fullName, imagePath: t.imagePath, size: 26),
                       enabled: !t.isFull,
                       trailing: t.isFull ? 'popunjen kapacitet (${t.activeStudents}/${t.maxStudents})' : '${t.activeStudents}/${t.maxStudents}',
                     ),

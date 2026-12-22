@@ -10,7 +10,7 @@ namespace Irteqi.Services.BaseServices;
 
 /// <summary>
 /// Generički servis za čitanje: naslijeđeni servis u <see cref="AddFilter"/> dodaje svoje filtere,
-/// a ovdje se rade paginacija, brojanje i mapiranje u DTO (Mapster).
+/// a ovdje se rade redoslijed, stranica i mapiranje u DTO (Mapster).
 /// </summary>
 public abstract class BaseService<TModel, TSearch, TDbEntity> : IService<TModel, TSearch>
     where TSearch : BaseSearchObject
@@ -26,18 +26,9 @@ public abstract class BaseService<TModel, TSearch, TDbEntity> : IService<TModel,
     public virtual async Task<PagedResult<TModel>> GetPagedAsync(TSearch search, CancellationToken ct = default)
     {
         var query = AddFilter(search, AddInclude(Context.Set<TDbEntity>().AsNoTracking()));
-
-        var result = new PagedResult<TModel>();
-        if (search.IncludeTotalCount)
-            result.Count = await query.CountAsync(ct);
-
-        var pageSize = Math.Clamp(search.PageSize ?? 20, 1, BaseSearchObject.MaxPageSize);
-        var page = Math.Max(search.Page ?? 0, 0);
         var ordered = search.NewestFirst ? query.OrderByDescending(e => EF.Property<int>(e, "Id")) : ApplyOrder(query);
-        var list = await ordered.Skip(page * pageSize).Take(pageSize).ToListAsync(ct);
-
-        result.ResultList = list.Adapt<List<TModel>>();
-        return result;
+        var page = await ordered.ToPagedResultAsync(search, ct);
+        return new PagedResult<TModel> { Count = page.Count, ResultList = page.ResultList.Adapt<List<TModel>>() };
     }
 
     public virtual async Task<TModel> GetByIdAsync(int id, CancellationToken ct = default)

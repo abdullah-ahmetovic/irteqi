@@ -47,8 +47,8 @@ class _UsersScreenState extends State<UsersScreen> {
   _UserStatus? _status;
 
   Future<void> _edit([User? user]) async {
-    final saved = await showDialog<bool>(context: context, builder: (_) => _UserDialog(user));
-    if (saved == true && mounted) showSuccess(context, 'Korisnik je sačuvan.');
+    final message = await showDialog<String>(context: context, builder: (_) => _UserDialog(user));
+    if (message != null && mounted) showSuccess(context, message);
   }
 
   Future<void> _toggleBlocked(User user) async {
@@ -183,8 +183,7 @@ class _UserDialog extends StatefulWidget {
   State<_UserDialog> createState() => _UserDialogState();
 }
 
-class _UserDialogState extends State<_UserDialog> {
-  final _formKey = GlobalKey<FormState>();
+class _UserDialogState extends State<_UserDialog> with FormSubmit {
   late final _firstName = TextEditingController(text: widget.user?.firstName);
   late final _lastName = TextEditingController(text: widget.user?.lastName);
   late final _username = TextEditingController(text: widget.user?.username);
@@ -201,8 +200,9 @@ class _UserDialogState extends State<_UserDialog> {
   late bool _changePassword = _isNew;
   List<City> _cities = [];
   UploadFile? _image;
-  bool _busy = false;
-  String? _error;
+
+  @override
+  Set<String> get errorFields => const {'username', 'email', 'phone', 'password', 'maxStudents'};
 
   bool get _isNew => widget.user == null;
   bool get _isTeacher => _role == Roles.teacher;
@@ -226,7 +226,7 @@ class _UserDialogState extends State<_UserDialog> {
       final cities = await context.read<CityProvider>().getAll();
       if (mounted) setState(() => _cities = cities);
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (mounted) setState(() => error = errorText(e));
     }
   }
 
@@ -245,7 +245,7 @@ class _UserDialogState extends State<_UserDialog> {
       _cityId = city!.id;
       await _loadCities();
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (mounted) setState(() => error = errorText(e));
     }
   }
 
@@ -255,69 +255,67 @@ class _UserDialogState extends State<_UserDialog> {
       if (image != null && mounted) {
         setState(() {
           _image = image;
-          _error = null;
+          error = null;
         });
       }
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (mounted) setState(() => error = errorText(e));
     }
   }
 
   static String? _textOrNull(TextEditingController c) => c.text.trim().isEmpty ? null : c.text.trim();
 
   Future<void> _save() async {
-    if (!_formKey.currentState!.validate()) return;
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
     final provider = context.read<UserProvider>();
-    final request = {
-      'firstName': _firstName.text.trim(),
-      'lastName': _lastName.text.trim(),
-      'email': _email.text.trim(),
-      'phone': _textOrNull(_phone),
-      'cityId': _cityId,
-      if (_changePassword) ...{'password': _password.text, 'passwordConfirm': _confirm.text},
-      if (_isTeacher)
-        'teacherProfile': {
-          'maxStudents': int.parse(_capacity.text.trim()),
-          'qualification': _textOrNull(_qualification),
-          'bio': _textOrNull(_bio),
-        },
-    };
-    try {
+    String? imageError;
+    final saved = await submit(() async {
       final user = _isNew
-          ? await provider.insert({...request, 'username': _username.text.trim(), 'role': _role})
-          : await provider.update(widget.user!.id, {...request, 'changePassword': _changePassword});
-      if (_image != null) await provider.setImage(user.id, _image!);
-      if (mounted) Navigator.pop(context, true);
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _busy = false;
-          _error = e.toString();
-        });
+          ? await provider.insert({..._request(), 'username': _username.text.trim(), 'role': _role})
+          : await provider.update(widget.user!.id, {..._request(), 'changePassword': _changePassword});
+      if (_image == null) return;
+      try {
+        await provider.setImage(user.id, _image!);
+      } catch (e) {
+        if (!_isNew) rethrow;
+        // Nalog je već dodan, pa se forma zatvara: ponovno spremanje bi javilo da je korisničko ime zauzeto.
+        imageError = errorText(e);
       }
-    }
+    });
+    if (!saved || !mounted) return;
+    Navigator.pop(context, imageError == null ? 'Korisnik je sačuvan.' : 'Korisnik je dodan, ali bez slike: $imageError Sliku dodajte kroz „Uredi“.');
   }
+
+  Map<String, dynamic> _request() => {
+        'firstName': _firstName.text.trim(),
+        'lastName': _lastName.text.trim(),
+        'email': _email.text.trim(),
+        'phone': _textOrNull(_phone),
+        'cityId': _cityId,
+        if (_changePassword) ...{'password': _password.text, 'passwordConfirm': _confirm.text},
+        if (_isTeacher)
+          'teacherProfile': {
+            'maxStudents': int.parse(_capacity.text.trim()),
+            'qualification': _textOrNull(_qualification),
+            'bio': _textOrNull(_bio),
+          },
+      };
 
   @override
   Widget build(BuildContext context) {
     return AppDialog(
       title: _isNew ? 'Novi korisnik' : 'Uređivanje korisnika — ${widget.user!.fullName}',
       width: 780,
-      error: _error,
+      error: error,
       actions: [
         OutlinedButton(onPressed: () => Navigator.pop(context), child: const Text('Odustani')),
-        SubmitButton(label: _isNew ? 'Dodaj korisnika' : 'Spremi izmjene', busy: _busy, onPressed: _save),
+        SubmitButton(label: _isNew ? 'Dodaj korisnika' : 'Spremi izmjene', busy: busy, onPressed: _save),
       ],
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(width: 150, child: _imageColumn()),
           const SizedBox(width: 20),
-          Expanded(child: Form(key: _formKey, autovalidateMode: AutovalidateMode.onUserInteractionIfError, child: _fields())),
+          Expanded(child: Form(key: formKey, autovalidateMode: AutovalidateMode.onUserInteractionIfError, child: _fields())),
         ],
       ),
     );
@@ -354,6 +352,7 @@ class _UserDialogState extends State<_UserDialog> {
         FieldRow(
           LabeledField(
             label: 'Korisničko ime',
+            error: fieldError('username'),
             required: _isNew,
             child: TextFormField(
               controller: _username,
@@ -362,12 +361,18 @@ class _UserDialogState extends State<_UserDialog> {
               decoration: InputDecoration(helperText: _isNew ? null : 'Korisničko ime se ne može mijenjati.'),
             ),
           ),
-          LabeledField(label: 'E-mail', required: true, child: TextFormField(controller: _email, validator: Validators.email)),
+          LabeledField(
+            label: 'E-mail',
+            required: true,
+            error: fieldError('email'),
+            child: TextFormField(controller: _email, validator: Validators.email),
+          ),
         ),
         gap,
         FieldRow(
           LabeledField(
             label: 'Telefon',
+            error: fieldError('phone'),
             child: TextFormField(controller: _phone, validator: Validators.phone, decoration: const InputDecoration(helperText: 'npr. 061 222 333')),
           ),
           LabeledField(
@@ -401,6 +406,7 @@ class _UserDialogState extends State<_UserDialog> {
           _isTeacher
               ? LabeledField(
                   label: 'Kapacitet učenika',
+                  error: fieldError('maxStudents'),
                   required: true,
                   child: TextFormField(
                     controller: _capacity,
@@ -436,12 +442,13 @@ class _UserDialogState extends State<_UserDialog> {
           FieldRow(
             LabeledField(
               label: _isNew ? 'Lozinka' : 'Nova lozinka',
+              error: fieldError('password'),
               required: true,
               child: TextFormField(
                 controller: _password,
                 obscureText: true,
                 validator: Validators.password,
-                decoration: const InputDecoration(helperText: 'Najmanje 8 znakova'),
+                decoration: const InputDecoration(helperText: 'Od 8 do 100 znakova'),
               ),
             ),
             LabeledField(

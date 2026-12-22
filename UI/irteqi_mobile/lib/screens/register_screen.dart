@@ -32,12 +32,18 @@ class _RegisterScreenState extends State<RegisterScreen> with FormSubmit {
     super.dispose();
   }
 
-  Future<void> _register() => submit(() => context.read<AuthProvider>().register({
-        ..._user.toRequest(),
-        'username': _username.text.trim(),
-        'password': _password.text,
-        'passwordConfirm': _confirm.text,
-      }));
+  @override
+  Set<String> get errorFields => const {'username', 'email', 'phone', 'password'};
+
+  Future<void> _register() async {
+    final registered = await submit(() => context.read<AuthProvider>().register({
+          ..._user.toRequest(),
+          'username': _username.text.trim(),
+          'password': _password.text,
+          'passwordConfirm': _confirm.text,
+        }));
+    if (registered && mounted) showSuccess(context, 'Nalog je napravljen. Sada popunite zahtjev za upis.');
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -48,10 +54,11 @@ class _RegisterScreenState extends State<RegisterScreen> with FormSubmit {
           formKey: formKey,
           error: error,
           children: [
-            UserFields(_user),
+            UserFields(_user, fieldError: fieldError),
             const SizedBox(height: 14),
             LabeledField(
               label: 'Korisničko ime',
+              error: fieldError('username'),
               required: true,
               child: TextFormField(
                 controller: _username,
@@ -64,8 +71,9 @@ class _RegisterScreenState extends State<RegisterScreen> with FormSubmit {
             const SizedBox(height: 14),
             LabeledField(
               label: 'Lozinka',
+              error: fieldError('password'),
               required: true,
-              child: PasswordField(controller: _password, validator: Validators.password, helper: 'Najmanje 8 znakova.'),
+              child: PasswordField(controller: _password, validator: Validators.password, helper: 'Od 8 do 100 znakova.'),
             ),
             const SizedBox(height: 14),
             LabeledField(

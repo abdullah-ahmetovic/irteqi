@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:printing/printing.dart';
 import 'package:provider/provider.dart';
 
+import '../providers/api_client.dart';
 import '../providers/auth_provider.dart';
 import '../providers/process_providers.dart';
 import '../utils/app_theme.dart';
@@ -61,7 +62,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
         _teachers = {for (final t in teachers) t.id: t.fullName};
       });
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (mounted) setState(() => _error = errorText(e));
     }
   }
 
@@ -82,7 +83,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
         _fileName = '${_type.filePrefix}_${Fmt.fileName(name ?? '')}_${Fmt.apiDate(_from)}_${Fmt.apiDate(_to)}.pdf';
       });
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (mounted) setState(() => _error = errorText(e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -93,7 +94,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
       final saved = await FilePicker.saveFile(fileName: _fileName, bytes: _pdf!, mimeType: 'application/pdf', dialogTitle: 'Sačuvaj izvještaj');
       if (saved != null && mounted) showSuccess(context, 'Izvještaj je sačuvan.');
     } catch (e) {
-      if (mounted) showError(context, e);
+      debugPrint('Spremanje izvještaja: $e');
+      if (mounted) showError(context, 'Izvještaj nije sačuvan. Provjerite da li je fajl sa istim nazivom otvoren u drugom programu.');
     }
   }
 
@@ -101,7 +103,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
     try {
       await Printing.layoutPdf(onLayout: (_) => _pdf!, name: _fileName);
     } catch (e) {
-      if (mounted) showError(context, e);
+      debugPrint('Štampanje: $e');
+      if (mounted) showError(context, 'Štampanje nije pokrenuto. Provjerite da li je štampač povezan.');
     }
   }
 

@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 namespace Irteqi.Services.Database.Configurations;
 
 // Referentni podaci: mala količina, pa se seedaju kroz migraciju (HasData).
-// Sure i ajeti (6236 redova) se seedaju pri pokretanju iz Seed/quran.json (DataSeeder).
+// Sure i ajeti (6236 redova) se seedaju pri pokretanju iz Seed/quran.json (QuranSeeder).
 
 public class RoleConfiguration : IEntityTypeConfiguration<Role>
 {

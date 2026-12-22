@@ -65,7 +65,15 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> {
     super.dispose();
   }
 
-  Future<SearchResult<Appointment>> _load() => _provider.get(
+  /// Kad zadnji termin sa stranice ispadne iz filtera (npr. poslije potvrde), prikazuje se prethodna stranica.
+  Future<SearchResult<Appointment>> _load() async {
+    final result = await _loadPage();
+    if (result.items.isNotEmpty || _page == 0) return result;
+    _page--;
+    return _load();
+  }
+
+  Future<SearchResult<Appointment>> _loadPage() => _provider.get(
         filter: {
           'status': _status?.apiName,
           'appointmentTypeId': _typeId,
@@ -90,13 +98,12 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> {
 
   Future<void> _loadLists() async {
     try {
-      final (students, types, schedule) = await (
-        context.read<StudentProvider>().getAll(),
-        context.read<AppointmentTypeProvider>().getAll(),
-        context.read<ScheduleSlotProvider>().getAll(),
-      ).wait;
-      if (!mounted) return;
-      final teachers = _isAdmin ? await context.read<TeacherProvider>().getAll() : const <Teacher>[];
+      final loadingStudents = context.read<StudentProvider>().getAll();
+      final loadingTypes = context.read<AppointmentTypeProvider>().getAll();
+      final loadingSchedule = context.read<ScheduleSlotProvider>().getAll();
+      final loadingTeachers = _isAdmin ? context.read<TeacherProvider>().getAll() : Future.value(const <Teacher>[]);
+      await Future.wait([loadingStudents, loadingTypes, loadingSchedule, loadingTeachers]);
+      final students = await loadingStudents, types = await loadingTypes, schedule = await loadingSchedule, teachers = await loadingTeachers;
       if (!mounted) return;
       setState(() {
         _students = {for (final s in students) s.id: s.fullName};
@@ -219,10 +226,15 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> {
             userId: a.studentId,
             name: a.studentName,
             imagePath: a.studentImagePath,
-            subtitle: '${a.typeName} · ${a.minutes} min${_isAdmin ? '\nUčitelj: ${a.teacherName}' : ''}',
+            subtitle: '${a.typeName} · ${a.minutes} min',
             size: 30,
           ),
         ),
+        if (_isAdmin)
+          Expanded(
+            flex: 4,
+            child: UserCell(userId: a.teacherId, name: a.teacherName, imagePath: a.teacherImagePath, subtitle: 'učitelj', size: 26),
+          ),
         const SizedBox(width: 12),
         Expanded(
           flex: 5,

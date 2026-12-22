@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../models/appointment.dart';
+import '../models/enums.dart';
 import '../models/reference.dart';
 import '../providers/notification_provider.dart';
 import '../providers/process_providers.dart';
@@ -56,8 +57,13 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> {
     return (await schedule, (await upcoming).where((a) => a.isActive && a.startAt.isAfter(DateTime.now())).length);
   }
 
+  /// Zakazani termin se odmah vidi, i kad je učenik gledao prošle.
+  Future<void> _book(BuildContext context, Set<WeekDay> days) async {
+    final booked = await openDetails<bool>(context, NewAppointmentScreen(days: days));
+    if (booked == true && context.mounted) DefaultTabController.of(context).animateTo(0);
+  }
+
   String? _blockedReason(AsyncSnapshot<(List<ScheduleSlot>, int)> snapshot) => switch (snapshot) {
-        AsyncSnapshot(hasError: true, :final error) => error.toString(),
         AsyncSnapshot(data: ([], _)) => 'Raspored termina još nije objavljen.',
         AsyncSnapshot(data: (_, >= _maxActive)) =>
           'Već imate $_maxActive zakazana termina. Novi možete zakazati kad jedan prođe ili ga otkažete.',
@@ -87,14 +93,14 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> {
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
               child: FutureBuilder(
                 future: _booking,
-                builder: (context, snapshot) => WideButton(
-                  label: 'Zakaži termin',
-                  icon: Icons.add,
-                  disabledReason: _blockedReason(snapshot),
-                  onPressed: snapshot.hasData
-                      ? () => openDetails<void>(context, NewAppointmentScreen(days: {for (final s in snapshot.data!.$1) s.day}))
-                      : null,
-                ),
+                builder: (context, snapshot) => snapshot.hasError
+                    ? WideButton(label: 'Osvježi', icon: Icons.refresh, outlined: true, onPressed: _refresh)
+                    : WideButton(
+                        label: 'Zakaži termin',
+                        icon: Icons.add,
+                        disabledReason: _blockedReason(snapshot),
+                        onPressed: snapshot.hasData ? () => _book(context, {for (final s in snapshot.data!.$1) s.day}) : null,
+                      ),
               ),
             ),
           ],
@@ -152,6 +158,7 @@ class _AppointmentCard extends StatelessWidget {
                   ],
                 ),
               ),
+              const SizedBox(width: 8),
               StatusBadge(a.status.label, a.status.colors),
             ],
           ),

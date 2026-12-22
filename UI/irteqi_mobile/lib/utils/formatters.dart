@@ -51,18 +51,6 @@ class Fmt {
     return DateTime.utc(value.year, value.month, value.day).difference(DateTime.utc(now.year, now.month, now.day)).inDays;
   }
 
-  static String relativeDay(DateTime? value) {
-    if (value == null) return '—';
-    final days = daysFromToday(value);
-    return switch (days) {
-      0 => 'danas',
-      -1 => 'jučer',
-      1 => 'sutra',
-      < 0 => 'prije ${-days} dana',
-      _ => 'za $days dana',
-    };
-  }
-
   /// Oblik imenice uz broj: 1 zadatak, 2 zadatka, 5 zadataka (21 zadatak, 12 zadataka).
   static String plural(int count, String one, String few, String many) {
     final last = count % 10, lastTwo = count % 100;

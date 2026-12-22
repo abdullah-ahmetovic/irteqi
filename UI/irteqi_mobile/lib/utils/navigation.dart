@@ -55,14 +55,10 @@ Future<void> openNotificationLink(BuildContext context, AppNotification notifica
   final isEnrolled = context.read<EnrollmentProvider>().isEnrolled;
   switch (notification.linkType) {
     // Bivši učenik ima stare notifikacije, ali plan i termini mu više nisu dostupni.
-    case LinkEntityType.task || LinkEntityType.appointment when !isEnrolled:
+    case LinkEntityType.task || LinkEntityType.submission || LinkEntityType.appointment when !isEnrolled:
       showInfo(context, AppSection.lockedMessage);
-    // Ocijenjena predaja vodi pravo na rezultat, a ostale notifikacije o zadatku na zadatak.
-    case LinkEntityType.task when notification.type == NotificationType.submission:
-      final latest = await context.read<SubmissionProvider>().get(filter: {'planTaskId': id}, pageSize: 1);
-      if (context.mounted && latest.items.isNotEmpty) {
-        await openDetails<void>(context, SubmissionResultScreen(submissionId: latest.items.first.id));
-      }
+    case LinkEntityType.submission:
+      await openDetails<void>(context, SubmissionResultScreen(submissionId: id!));
     case LinkEntityType.task:
       await openDetails<void>(context, TaskDetailsScreen(taskId: id!));
     case LinkEntityType.appointment:

@@ -129,7 +129,7 @@ public class UserService : BaseService<UserResponse, UserSearchObject, User>, IU
             var activeStudents = await Context.EnrollmentRequests.CountAsync(x =>
                 x.AssignedTeacherId == id && x.Status == Model.Enums.EnrollmentStatus.Confirmed, ct);
             if (request.TeacherProfile.MaxStudents < activeStudents)
-                throw new UserException($"Kapacitet ne može biti manji od broja trenutnih učenika ({activeStudents}).");
+                throw new UserException($"Kapacitet ne može biti manji od broja trenutnih učenika ({activeStudents}).", nameof(TeacherProfileRequest.MaxStudents));
             request.TeacherProfile.Adapt(user.TeacherProfile);
         }
 
@@ -203,7 +203,7 @@ public class UserService : BaseService<UserResponse, UserSearchObject, User>, IU
     {
         var user = await Context.Users.FindAsync([_currentUser.UserId], ct) ?? throw new NotFoundException();
         if (_hasher.VerifyHashedPassword(user, user.PasswordHash, request.OldPassword) == PasswordVerificationResult.Failed)
-            throw new UserException("Stara lozinka nije tačna.");
+            throw new UserException("Stara lozinka nije tačna.", nameof(request.OldPassword));
         user.PasswordHash = _hasher.HashPassword(user, request.NewPassword);
         await Context.SaveChangesAsync(ct);
     }
@@ -252,9 +252,9 @@ public class UserService : BaseService<UserResponse, UserSearchObject, User>, IU
     private async Task EnsureUniqueAsync(string username, string email, int id, CancellationToken ct)
     {
         if (await Context.Users.AnyAsync(x => x.Username == username && x.Id != id, ct))
-            throw new UserException("Korisničko ime je zauzeto.");
+            throw new UserException("Korisničko ime je zauzeto.", nameof(UserInsertRequest.Username));
         if (await Context.Users.AnyAsync(x => x.Email == email && x.Id != id, ct))
-            throw new UserException("Nalog sa ovim e-mailom već postoji.");
+            throw new UserException("Nalog sa ovim e-mailom već postoji.", nameof(UserDataRequest.Email));
     }
 
     private async Task EnsureCityExistsAsync(int? cityId, CancellationToken ct)

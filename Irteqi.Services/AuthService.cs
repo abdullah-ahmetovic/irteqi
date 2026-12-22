@@ -67,9 +67,9 @@ public class AuthService : IAuthService
     public async Task<User> RegisterAsync(RegisterRequest request, CancellationToken ct = default)
     {
         if (await _context.Users.AnyAsync(x => x.Username == request.Username, ct))
-            throw new UserException("Korisničko ime je zauzeto.");
+            throw new UserException("Korisničko ime je zauzeto.", nameof(request.Username));
         if (await _context.Users.AnyAsync(x => x.Email == request.Email, ct))
-            throw new UserException("Nalog sa ovim e-mailom već postoji.");
+            throw new UserException("Nalog sa ovim e-mailom već postoji.", nameof(request.Email));
         if (request.CityId.HasValue && !await _context.Cities.AnyAsync(x => x.Id == request.CityId, ct))
             throw new UserException("Odabrani grad ne postoji.");
 
@@ -132,13 +132,13 @@ public class AuthService : IAuthService
         const string invalid = "Kod nije ispravan ili je istekao. Zatražite novi kod.";
         var now = DateTime.UtcNow;
         var user = await _context.Users.FirstOrDefaultAsync(x => x.Email == request.Email && x.IsActive && !x.IsBlocked, ct)
-            ?? throw new UserException(invalid);
+            ?? throw new UserException(invalid, nameof(request.Code));
         var token = await _context.PasswordResetTokens
             .Where(x => x.UserId == user.Id && x.UsedAt == null && x.ExpiresAt > now)
             .OrderByDescending(x => x.CreatedAt)
             .FirstOrDefaultAsync(ct);
         if (token is null)
-            throw new UserException(invalid);
+            throw new UserException(invalid, nameof(request.Code));
         if (_hasher.VerifyHashedPassword(user, token.CodeHash, request.Code) == PasswordVerificationResult.Failed)
         {
             // Šestocifreni kod se ne smije moći pogađati: nakon 5 pogrešnih unosa prestaje važiti.
@@ -150,7 +150,7 @@ public class AuthService : IAuthService
                 token.UsedAt = now;
                 await _context.SaveChangesAsync(ct);
             }
-            throw new UserException(invalid);
+            throw new UserException(invalid, nameof(request.Code));
         }
 
         token.UsedAt = now;

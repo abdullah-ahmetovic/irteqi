@@ -29,7 +29,7 @@ public class RegisterRequest : UserDataRequest
     public string Username { get; set; } = null!;
 
     [Required(ErrorMessage = "Lozinka je obavezna.")]
-    [StringLength(100, MinimumLength = 8, ErrorMessage = "Lozinka mora imati najmanje 8 znakova.")]
+    [StringLength(100, MinimumLength = 8, ErrorMessage = "Lozinka mora imati od 8 do 100 znakova.")]
     public string Password { get; set; } = null!;
 
     [Required(ErrorMessage = "Potvrda lozinke je obavezna.")]
@@ -55,7 +55,7 @@ public class ResetPasswordRequest
     public string Code { get; set; } = null!;
 
     [Required(ErrorMessage = "Nova lozinka je obavezna.")]
-    [StringLength(100, MinimumLength = 8, ErrorMessage = "Lozinka mora imati najmanje 8 znakova.")]
+    [StringLength(100, MinimumLength = 8, ErrorMessage = "Lozinka mora imati od 8 do 100 znakova.")]
     public string NewPassword { get; set; } = null!;
 
     [Required(ErrorMessage = "Potvrda lozinke je obavezna.")]

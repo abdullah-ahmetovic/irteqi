@@ -13,7 +13,10 @@ public interface IStatisticsService
     Task<ProgressResponse> GetProgressAsync(int studentId, CancellationToken ct = default);
 }
 
-/// <summary>Brojke za dashboarde i napredak. Agregacije se rade u bazi (GroupBy), ne u memoriji.</summary>
+/// <summary>
+/// Brojke za dashboarde i napredak. Sabiranje se radi u bazi (GroupBy). Dan, sedmica i mjesec su po vremenu akademije,
+/// a u bazi je UTC, pa baza grupiše po satu, a ovdje se sati rasporede u lokalne dane.
+/// </summary>
 public class StatisticsService : IStatisticsService
 {
     private readonly IrteqiDbContext _context;
@@ -56,18 +59,18 @@ public class StatisticsService : IStatisticsService
         var submissions = await _context.Submissions.AsNoTracking()
             .Where(s => students.Contains(s.PlanTask.Plan.StudentId) && s.SubmittedAt >= since)
             .Select(s => new { s.SubmittedAt, Grade = s.Review == null ? (int?)null : s.Review.Grade })
+            .GroupBy(s => new { s.SubmittedAt.Date, s.SubmittedAt.Hour })
+            .Select(g => new HourlyTotal(g.Key.Date, g.Key.Hour, g.Count(), g.Count(s => s.Grade != null), g.Sum(s => s.Grade) ?? 0))
             .ToListAsync(ct);
-        var allGrades = submissions.Where(s => s.Grade.HasValue).Select(s => (double)s.Grade!.Value).ToList();
-        response.AverageGrade = allGrades.Count == 0 ? null : Math.Round(allGrades.Average(), 2);
+        response.AverageGrade = Average(submissions);
         for (var day = todayLocal.AddDays(-13); day <= todayLocal; day = day.AddDays(1))
         {
-            var ofDay = submissions.Where(s => _clock.DateOf(s.SubmittedAt) == day).ToList();
-            var grades = ofDay.Where(s => s.Grade.HasValue).Select(s => (double)s.Grade!.Value).ToList();
+            var ofDay = submissions.Where(s => _clock.DateOf(s.StartUtc) == day).ToList();
             response.Last14Days.Add(new DailyActivity
             {
                 Date = day,
-                Submissions = ofDay.Count,
-                AverageGrade = grades.Count == 0 ? null : Math.Round(grades.Average(), 2),
+                Submissions = ofDay.Sum(s => s.Count),
+                AverageGrade = Average(ofDay),
             });
         }
         return response;
@@ -75,12 +78,13 @@ public class StatisticsService : IStatisticsService
 
     public async Task<AdminDashboardResponse> GetAdminDashboardAsync(CancellationToken ct = default)
     {
-        var nowLocal = _clock.ToLocal(DateTime.UtcNow);
-        var todayLocal = DateOnly.FromDateTime(nowLocal);
+        var todayLocal = _clock.Today;
         var monday = todayLocal.AddDays(-(((int)todayLocal.DayOfWeek + 6) % 7));
         var weekStart = _clock.ToUtc(monday, TimeOnly.MinValue);
         var weekEnd = _clock.ToUtc(monday.AddDays(7), TimeOnly.MinValue);
-        var firstMonth = new DateTime(nowLocal.Year, nowLocal.Month, 1).AddMonths(-11);
+        var thisMonth = new DateOnly(todayLocal.Year, todayLocal.Month, 1);
+        var firstMonth = thisMonth.AddMonths(-11);
+        var since = _clock.StartOfDayUtc(firstMonth);
 
         var enrollments = await _context.EnrollmentRequests.GroupBy(e => e.Status)
             .Select(g => new { Status = g.Key, Count = g.Count() })
@@ -94,19 +98,19 @@ public class StatisticsService : IStatisticsService
                 a.Status != AppointmentStatus.Rejected && a.Status != AppointmentStatus.Cancelled, ct),
         };
 
-        // Odobreni upisi po mjesecu (zadnjih 12 mjeseci), grupisanje u bazi.
-        var perMonth = await _context.EnrollmentRequests
-            .Where(e => e.DecidedAt >= firstMonth && (e.Status == EnrollmentStatus.Confirmed || e.Status == EnrollmentStatus.Completed))
-            .GroupBy(e => new { e.DecidedAt!.Value.Year, e.DecidedAt.Value.Month })
-            .Select(g => new { g.Key.Year, g.Key.Month, Count = g.Count() })
+        // Odobreni upisi po mjesecu (zadnjih 12 mjeseci).
+        var approved = await _context.EnrollmentRequests
+            .Where(e => e.DecidedAt >= since && (e.Status == EnrollmentStatus.Confirmed || e.Status == EnrollmentStatus.Completed))
+            .GroupBy(e => new { e.DecidedAt!.Value.Date, e.DecidedAt.Value.Hour })
+            .Select(g => new HourlyTotal(g.Key.Date, g.Key.Hour, g.Count(), 0, 0))
             .ToListAsync(ct);
-        for (var m = firstMonth; m <= nowLocal; m = m.AddMonths(1))
+        for (var m = firstMonth; m <= thisMonth; m = m.AddMonths(1))
         {
             response.EnrollmentsPerMonth.Add(new MonthlyCount
             {
                 Year = m.Year,
                 Month = m.Month,
-                Count = perMonth.FirstOrDefault(x => x.Year == m.Year && x.Month == m.Month)?.Count ?? 0,
+                Count = approved.Where(x => _clock.DateOf(x.StartUtc) is var d && d >= m && d < m.AddMonths(1)).Sum(x => x.Count),
             });
         }
         return response;
@@ -153,20 +157,17 @@ public class StatisticsService : IStatisticsService
         var since = _clock.ToUtc(firstMonday, TimeOnly.MinValue);
         var reviews = await _context.Reviews.AsNoTracking()
             .Where(r => r.Submission.PlanTask.Plan.StudentId == studentId && r.ReviewedAt >= since)
-            .Select(r => new { r.ReviewedAt, r.Grade })
+            .GroupBy(r => new { r.ReviewedAt.Date, r.ReviewedAt.Hour })
+            .Select(g => new HourlyTotal(g.Key.Date, g.Key.Hour, g.Count(), g.Count(), g.Sum(r => r.Grade)))
             .ToListAsync(ct);
         for (var week = firstMonday; week <= thisMonday; week = week.AddDays(7))
         {
-            var inWeek = reviews.Where(r =>
-            {
-                var d = _clock.DateOf(r.ReviewedAt);
-                return d >= week && d < week.AddDays(7);
-            }).ToList();
+            var inWeek = reviews.Where(r => _clock.DateOf(r.StartUtc) is var d && d >= week && d < week.AddDays(7)).ToList();
             response.WeeklyGrades.Add(new WeeklyGrade
             {
                 WeekStart = week,
-                Reviews = inWeek.Count,
-                AverageGrade = inWeek.Count == 0 ? null : Math.Round(inWeek.Average(r => (double)r.Grade), 2),
+                Reviews = inWeek.Sum(r => r.Count),
+                AverageGrade = Average(inWeek),
             });
         }
 
@@ -199,4 +200,16 @@ public class StatisticsService : IStatisticsService
             entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(10); // bosanski nazivi se mogu urediti
             return _context.Surahs.AsNoTracking().OrderBy(s => s.Id).ToListAsync(ct);
         }))!;
+
+    private static double? Average(List<HourlyTotal> hours)
+    {
+        var graded = hours.Sum(x => x.Graded);
+        return graded == 0 ? null : Math.Round(hours.Sum(x => x.GradeSum) / (double)graded, 2);
+    }
+
+    /// <summary>Zbir za jedan sat (UTC): broj zapisa, koliko ih ima ocjenu i zbir ocjena.</summary>
+    private record HourlyTotal(DateTime Date, int Hour, int Count, int Graded, int GradeSum)
+    {
+        public DateTime StartUtc => Date.AddHours(Hour);
+    }
 }

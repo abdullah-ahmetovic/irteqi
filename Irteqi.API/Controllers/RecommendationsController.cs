@@ -23,7 +23,7 @@ public class RecommendationsController : ControllerBase
         _access = access;
     }
 
-    /// <summary>Prijedlozi za ponavljanje za učenika (učitelj, D3/D4).</summary>
+    /// <summary>Prijedlozi za ponavljanje za učenika (učitelj).</summary>
     [HttpGet]
     [Authorize(Roles = $"{Roles.Teacher},{Roles.Admin}")]
     public Task<RecommendationsResponse> Get([FromQuery] int studentId, CancellationToken ct) =>

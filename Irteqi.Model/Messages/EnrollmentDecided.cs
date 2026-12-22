@@ -1,6 +1,6 @@
 namespace Irteqi.Model.Messages;
 
-// Poruke za Worker (e-mail) — po jedna klasa za svaki događaj iz specifikacije (§6).
+// Poruke za Worker (e-mail) — po jedna klasa za svaki događaj.
 
 public class EnrollmentDecided
 {

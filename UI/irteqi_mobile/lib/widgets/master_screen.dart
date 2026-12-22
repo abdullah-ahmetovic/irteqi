@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -45,7 +47,7 @@ class MasterScreen extends StatelessWidget {
           automaticallyImplyLeading: isDetails,
           titleSpacing: isDetails ? 0 : 16,
           title: Text(title),
-          actions: [if (showBell) const _NotificationBell(), const SizedBox(width: 6)],
+          actions: [if (showBell) _NotificationBell(confirmLeave), const SizedBox(width: 6)],
         ),
         body: SafeArea(child: child),
         bottomNavigationBar: isEnrolled || !isDetails
@@ -70,14 +72,21 @@ class MasterScreen extends StatelessWidget {
 }
 
 class _NotificationBell extends StatelessWidget {
-  const _NotificationBell();
+  const _NotificationBell(this.confirmLeave);
+  final Future<bool> Function()? confirmLeave;
+
+  Future<void> _open(BuildContext context) async {
+    if (confirmLeave == null) return openDetails<void>(context, const NotificationsScreen());
+    if (!await confirmLeave!() || !context.mounted) return;
+    unawaited(Navigator.of(context).pushReplacement(MaterialPageRoute<void>(builder: (_) => const NotificationsScreen())));
+  }
 
   @override
   Widget build(BuildContext context) {
     final unread = context.watch<NotificationProvider>().unreadCount;
     return IconButton(
       tooltip: 'Notifikacije',
-      onPressed: () => openDetails<void>(context, const NotificationsScreen()),
+      onPressed: () => _open(context),
       icon: Badge(
         isLabelVisible: unread > 0,
         backgroundColor: AppColors.danger,

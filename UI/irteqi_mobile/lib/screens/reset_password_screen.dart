@@ -24,6 +24,9 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> with FormSubm
   bool _codeSent = false;
 
   @override
+  Set<String> get errorFields => const {'code', 'newPassword'};
+
+  @override
   void dispose() {
     for (final c in [_email, _code, _password, _confirm]) {
       c.dispose();
@@ -34,6 +37,14 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> with FormSubm
   Future<void> _sendCode() async {
     final sent = await submit(() => context.read<AuthProvider>().forgotPassword(_email.text.trim()));
     if (sent && mounted) setState(() => _codeSent = true);
+  }
+
+  /// Ispravan e-mail je već unesen, pa se šalje bez provjere ostalih polja.
+  Future<void> _resendCode() async {
+    final sent = await submit(() => context.read<AuthProvider>().forgotPassword(_email.text.trim()), validate: false);
+    if (!sent || !mounted) return;
+    _code.clear();
+    showSuccess(context, 'Novi kod je poslan. Prethodni više ne važi.');
   }
 
   Future<void> _setPassword() async {
@@ -71,6 +82,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> with FormSubm
             if (_codeSent) ...[
               LabeledField(
                 label: 'Kod iz e-maila',
+                error: fieldError('code'),
                 required: true,
                 child: TextFormField(
                   controller: _code,
@@ -81,8 +93,9 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> with FormSubm
               ),
               LabeledField(
                 label: 'Nova lozinka',
+                error: fieldError('newPassword'),
                 required: true,
-                child: PasswordField(controller: _password, validator: Validators.password, helper: 'Najmanje 8 znakova.'),
+                child: PasswordField(controller: _password, validator: Validators.password, helper: 'Od 8 do 100 znakova.'),
               ),
               const SizedBox(height: 14),
               LabeledField(
@@ -98,6 +111,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> with FormSubm
               busy: busy,
               onPressed: _codeSent ? _setPassword : _sendCode,
             ),
+            if (_codeSent) TextButton(onPressed: busy ? null : _resendCode, child: const Text('Pošalji novi kod')),
           ],
         ),
       ),

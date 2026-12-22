@@ -39,6 +39,8 @@ class PlanTask {
   PlanTask({
     required this.id,
     required this.studentId,
+    required this.studentName,
+    this.studentImagePath,
     required this.type,
     required this.surahId,
     required this.surahName,
@@ -57,14 +59,16 @@ class PlanTask {
   final int? memorizedSegmentId;
   final TaskType type;
   final PlanTaskStatus status;
-  final String surahName;
-  final String? instructions, cancelReason;
+  final String studentName, surahName;
+  final String? studentImagePath, instructions, cancelReason;
   final DateTime dueDate;
   final bool isOverdue;
 
   factory PlanTask.fromJson(Map<String, dynamic> json) => PlanTask(
         id: json['id'],
         studentId: json['studentId'],
+        studentName: json['studentName'],
+        studentImagePath: json['studentImagePath'],
         type: enumByName(TaskType.values, json['type']),
         surahId: json['surahId'],
         surahName: json['surahName'],

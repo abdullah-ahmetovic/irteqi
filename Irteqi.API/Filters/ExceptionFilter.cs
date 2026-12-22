@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Irteqi.Model.Exceptions;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.SqlClient;
@@ -37,9 +38,14 @@ public class ExceptionFilter : ExceptionFilterAttribute
         };
 
         if (status == StatusCodes.Status500InternalServerError)
-            _logger.LogError(context.Exception, "Neobrađena greška: {Path}", context.HttpContext.Request.Path);
+        {
+            var request = context.HttpContext.Request;
+            _logger.LogError(context.Exception, "Neobrađena greška: {Method} {Path}{Query}, korisnik {UserId}", request.Method, request.Path,
+                request.QueryString, context.HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "neprijavljen");
+        }
 
-        context.Result = new ObjectResult(new { errors = new Dictionary<string, string[]> { ["userError"] = [message] } })
+        var field = (context.Exception as UserException)?.Field ?? "userError";
+        context.Result = new ObjectResult(new { errors = new Dictionary<string, string[]> { [field] = [message] } })
         {
             StatusCode = status,
         };

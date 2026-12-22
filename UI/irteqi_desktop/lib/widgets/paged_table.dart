@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../models/json_helpers.dart';
+import '../providers/api_client.dart';
 import '../providers/base_provider.dart';
 import '../utils/app_theme.dart';
 import 'common.dart';
@@ -132,7 +133,7 @@ class _PagedTableState<T> extends State<PagedTable<T>> {
           SizedBox(height: 2, child: _loading ? const LinearProgressIndicator(minHeight: 2) : null),
           if (_error != null)
             EmptyState(
-              _error.toString(),
+              errorText(_error!),
               icon: Icons.cloud_off_outlined,
               action: OutlinedButton(onPressed: _load, child: const Text('Pokušaj ponovo')),
             )

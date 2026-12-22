@@ -24,6 +24,9 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> with FormSu
   final _confirm = TextEditingController();
 
   @override
+  Set<String> get errorFields => const {'oldPassword', 'newPassword'};
+
+  @override
   void dispose() {
     _old.dispose();
     _password.dispose();
@@ -50,14 +53,16 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> with FormSu
         children: [
           LabeledField(
             label: 'Stara lozinka',
+            error: fieldError('oldPassword'),
             required: true,
             child: PasswordField(controller: _old, validator: (v) => Validators.required(v, 'Stara lozinka je obavezna.')),
           ),
           const SizedBox(height: 14),
           LabeledField(
             label: 'Nova lozinka',
+            error: fieldError('newPassword'),
             required: true,
-            child: PasswordField(controller: _password, validator: Validators.password, helper: 'Najmanje 8 znakova.'),
+            child: PasswordField(controller: _password, validator: Validators.password, helper: 'Od 8 do 100 znakova.'),
           ),
           const SizedBox(height: 14),
           LabeledField(

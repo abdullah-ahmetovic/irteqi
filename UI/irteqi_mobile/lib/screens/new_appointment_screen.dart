@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../models/appointment.dart';
 import '../models/enums.dart';
 import '../models/reference.dart';
+import '../providers/api_client.dart';
 import '../providers/process_providers.dart';
 import '../providers/reference_providers.dart';
 import '../utils/app_theme.dart';
@@ -68,7 +69,7 @@ class _NewAppointmentScreenState extends State<NewAppointmentScreen> with FormSu
     if (!mounted) return;
     if (booked) {
       showSuccess(context, 'Zahtjev za termin je poslan. Učitelj ga treba potvrditi.');
-      Navigator.pop(context);
+      Navigator.pop(context, true);
     } else {
       // Termin je možda u međuvremenu zauzet, pa se slobodna vremena učitaju ponovo.
       _selectDate(_date!);
@@ -94,12 +95,14 @@ class _NewAppointmentScreenState extends State<NewAppointmentScreen> with FormSu
                 children: [
                   UserAvatar(userId: teacher!.teacherId!, name: teacher.teacherName!, imagePath: teacher.teacherImagePath, size: 40),
                   const SizedBox(width: 12),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text('Vaš učitelj', style: TextStyle(fontSize: 12, color: AppColors.muted)),
-                      Text(teacher.teacherName!, style: const TextStyle(fontWeight: FontWeight.w600)),
-                    ],
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('Vaš učitelj', style: TextStyle(fontSize: 12, color: AppColors.muted)),
+                        Text(teacher.teacherName!, style: const TextStyle(fontWeight: FontWeight.w600)),
+                      ],
+                    ),
                   ),
                 ],
               ),
@@ -218,7 +221,7 @@ class _NewAppointmentScreenState extends State<NewAppointmentScreen> with FormSu
 
   Widget _retry(Object error, VoidCallback onRetry) => Row(
         children: [
-          Expanded(child: Text(error.toString(), style: const TextStyle(color: AppColors.danger, fontSize: 13))),
+          Expanded(child: Text(errorText(error), style: const TextStyle(color: AppColors.danger, fontSize: 13))),
           TextButton(onPressed: onRetry, child: const Text('Pokušaj ponovo')),
         ],
       );

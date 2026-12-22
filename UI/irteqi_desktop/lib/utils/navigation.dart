@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../models/enums.dart';
 import '../models/news.dart';
+import '../providers/api_client.dart';
 import '../providers/auth_provider.dart';
 import '../providers/process_providers.dart';
 import '../screens/appointments_screen.dart';
@@ -73,18 +74,20 @@ Future<void> openNotificationLink(BuildContext context, AppNotification notifica
       case LinkEntityType.enrollment:
         final enrollment = await enrollments.getById(id);
         if (context.mounted) await openDetails(context, StudentProfileScreen(studentId: enrollment.studentId));
-      case LinkEntityType.task:
-        final latest = await submissions.get(filter: {'planTaskId': id}, pageSize: 1);
-        if (context.mounted && latest.items.isNotEmpty) {
-          await openDetails(context, SubmissionReviewScreen(submissionId: latest.items.first.id));
-        }
+      case LinkEntityType.submission:
+        await submissions.getById(id);
+        if (context.mounted) await openDetails(context, SubmissionReviewScreen(submissionId: id));
       case LinkEntityType.appointment:
         final appointment = await appointments.getById(id);
         if (context.mounted) openScreen(context, AppointmentsScreen(selected: appointment));
-      case LinkEntityType.news || null:
+      // Notifikacije o zadacima i vijestima dobijaju samo učenici.
+      case LinkEntityType.task || LinkEntityType.news || null:
         break;
     }
-  } catch (e) {
-    if (context.mounted) showError(context, e);
+  } on ApiException catch (e) {
+    if (!context.mounted) return;
+    // Stara notifikacija o učeniku čije je članstvo završeno: učitelj više nema pristup njegovim podacima.
+    final isFormerStudent = !auth.isAdmin && (e.statusCode == 403 || e.statusCode == 404);
+    isFormerStudent ? showInfo(context, 'Zapis više nije dostupan jer ovaj učenik više nije kod vas.') : showError(context, e);
   }
 }

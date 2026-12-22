@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../models/reference.dart';
+import '../providers/api_client.dart';
 import '../providers/auth_provider.dart';
 import '../providers/reference_providers.dart';
 import '../utils/navigation.dart';
@@ -26,6 +27,9 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> with FormSubmit {
   List<City> _cities = [];
 
   @override
+  Set<String> get errorFields => const {'email', 'phone'};
+
+  @override
   void initState() {
     super.initState();
     _loadCities();
@@ -42,7 +46,7 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> with FormSubmit {
       final cities = await context.read<CityProvider>().getAll();
       if (mounted) setState(() => _cities = cities);
     } catch (e) {
-      if (mounted) setState(() => error = e.toString());
+      if (mounted) setState(() => error = errorText(e));
     }
   }
 
@@ -63,7 +67,7 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> with FormSubmit {
         formKey: formKey,
         error: error,
         children: [
-          UserFields(_user),
+          UserFields(_user, fieldError: fieldError),
           const SizedBox(height: 14),
           LabeledField(
             label: 'Grad',

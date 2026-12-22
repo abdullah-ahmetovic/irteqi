@@ -1,6 +1,6 @@
 namespace Irteqi.Services.Database;
 
-/// <summary>Poništen JWT (odjava ili blokiranje) — API odbija token čiji je JTI ovdje.</summary>
+/// <summary>Poništen JWT (odjava) — API odbija token čiji je JTI ovdje.</summary>
 public class RevokedToken
 {
     public string Jti { get; set; } = null!;

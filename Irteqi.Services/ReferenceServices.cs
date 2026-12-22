@@ -37,7 +37,7 @@ public class CountryService : BaseCRUDService<CountryResponse, NameSearchObject,
     private async Task EnsureUniqueAsync(string name, int id, CancellationToken ct)
     {
         if (await Context.Countries.AnyAsync(x => x.Name == name && x.Id != id, ct))
-            throw new UserException("Država sa tim nazivom već postoji.");
+            throw new UserException("Država sa tim nazivom već postoji.", nameof(CountryUpsertRequest.Name));
     }
 }
 
@@ -74,7 +74,7 @@ public class CityService : BaseCRUDService<CityResponse, CitySearchObject, City,
         if (!await Context.Countries.AnyAsync(x => x.Id == request.CountryId, ct))
             throw new UserException("Odabrana država ne postoji.");
         if (await Context.Cities.AnyAsync(x => x.Name == request.Name && x.CountryId == request.CountryId && x.Id != id, ct))
-            throw new UserException("Grad sa tim nazivom već postoji u odabranoj državi.");
+            throw new UserException("Grad sa tim nazivom već postoji u odabranoj državi.", nameof(CountryUpsertRequest.Name));
     }
 }
 
@@ -99,7 +99,7 @@ public class LevelService : BaseCRUDService<LevelResponse, NameSearchObject, Lev
     private async Task EnsureUniqueAsync(string name, int id, CancellationToken ct)
     {
         if (await Context.Levels.AnyAsync(x => x.Name == name && x.Id != id, ct))
-            throw new UserException("Nivo sa tim nazivom već postoji.");
+            throw new UserException("Nivo sa tim nazivom već postoji.", nameof(CountryUpsertRequest.Name));
     }
 }
 
@@ -124,7 +124,7 @@ public class MistakeTypeService : BaseCRUDService<MistakeTypeResponse, NameSearc
     private async Task EnsureUniqueAsync(string name, int id, CancellationToken ct)
     {
         if (await Context.MistakeTypes.AnyAsync(x => x.Name == name && x.Id != id, ct))
-            throw new UserException("Tip greške sa tim nazivom već postoji.");
+            throw new UserException("Tip greške sa tim nazivom već postoji.", nameof(CountryUpsertRequest.Name));
     }
 }
 
@@ -149,7 +149,7 @@ public class AppointmentTypeService : BaseCRUDService<AppointmentTypeResponse, N
     private async Task EnsureUniqueAsync(string name, int id, CancellationToken ct)
     {
         if (await Context.AppointmentTypes.AnyAsync(x => x.Name == name && x.Id != id, ct))
-            throw new UserException("Tip termina sa tim nazivom već postoji.");
+            throw new UserException("Tip termina sa tim nazivom već postoji.", nameof(CountryUpsertRequest.Name));
     }
 }
 

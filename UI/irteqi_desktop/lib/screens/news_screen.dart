@@ -135,16 +135,13 @@ class _NewsForm extends StatefulWidget {
   State<_NewsForm> createState() => _NewsFormState();
 }
 
-class _NewsFormState extends State<_NewsForm> {
-  final _formKey = GlobalKey<FormState>();
+class _NewsFormState extends State<_NewsForm> with FormSubmit {
   late final _title = TextEditingController(text: widget.news?.title);
   late final _content = TextEditingController(text: widget.news?.content);
   late DateTime _publishedAt = widget.news?.publishedAt ?? DateTime.now();
   late bool _isPublished = widget.news?.isPublished ?? true;
   UploadFile? _image;
   bool _imageMissing = false;
-  bool _busy = false;
-  String? _error;
 
   @override
   void dispose() {
@@ -160,11 +157,11 @@ class _NewsFormState extends State<_NewsForm> {
         setState(() {
           _image = image;
           _imageMissing = false;
-          _error = null;
+          error = null;
         });
       }
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (mounted) setState(() => error = errorText(e));
     }
   }
 
@@ -185,33 +182,20 @@ class _NewsFormState extends State<_NewsForm> {
 
   Future<void> _save() async {
     setState(() => _imageMissing = widget.news == null && _image == null);
-    if (!_formKey.currentState!.validate() || _imageMissing || _dateInFuture) return;
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      await context.read<NewsProvider>().save(
-        widget.news?.id,
-        {
-          'title': _title.text.trim(),
-          'content': _content.text.trim(),
-          'publishedAt': _publishedAt.toUtc().toIso8601String(),
-          'isPublished': '$_isPublished',
-        },
-        _image,
-      );
-      if (!mounted) return;
-      showSuccess(context, 'Obavijest je sačuvana.');
-      widget.onClose();
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _busy = false;
-          _error = e.toString();
-        });
-      }
-    }
+    if (!formKey.currentState!.validate() || _imageMissing || _dateInFuture) return;
+    final saved = await submit(() => context.read<NewsProvider>().save(
+          widget.news?.id,
+          {
+            'title': _title.text.trim(),
+            'content': _content.text.trim(),
+            'publishedAt': _publishedAt.toUtc().toIso8601String(),
+            'isPublished': '$_isPublished',
+          },
+          _image,
+        ));
+    if (!saved || !mounted) return;
+    showSuccess(context, 'Obavijest je sačuvana.');
+    widget.onClose();
   }
 
   @override
@@ -220,12 +204,12 @@ class _NewsFormState extends State<_NewsForm> {
       title: widget.news == null ? 'Nova obavijest' : 'Izmjena obavijesti',
       actions: [IconButton(tooltip: 'Zatvori', onPressed: widget.onClose, icon: const Icon(Icons.close, size: 19))],
       child: Form(
-        key: _formKey,
+        key: formKey,
         autovalidateMode: AutovalidateMode.onUserInteractionIfError,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (_error != null) ...[ErrorBox(_error!), const SizedBox(height: 14)],
+            if (error != null) ...[ErrorBox(error!), const SizedBox(height: 14)],
             LabeledField(
               label: 'Naslov',
               required: true,
@@ -300,7 +284,7 @@ class _NewsFormState extends State<_NewsForm> {
             Row(mainAxisAlignment: MainAxisAlignment.end, children: [
               OutlinedButton(onPressed: widget.onClose, child: const Text('Odustani')),
               const SizedBox(width: 10),
-              SubmitButton(label: 'Spremi obavijest', busy: _busy, onPressed: _save),
+              SubmitButton(label: 'Spremi obavijest', busy: busy, onPressed: _save),
             ]),
           ],
         ),

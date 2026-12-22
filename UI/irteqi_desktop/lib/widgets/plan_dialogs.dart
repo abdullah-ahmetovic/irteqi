@@ -8,6 +8,7 @@ import '../models/json_helpers.dart';
 import '../models/plan.dart';
 import '../models/reference.dart';
 import '../models/student.dart';
+import '../providers/api_client.dart';
 import '../providers/process_providers.dart';
 import '../providers/reference_providers.dart';
 import '../utils/app_theme.dart';
@@ -31,14 +32,11 @@ class PlanDialog extends StatefulWidget {
   State<PlanDialog> createState() => _PlanDialogState();
 }
 
-class _PlanDialogState extends State<PlanDialog> {
-  final _formKey = GlobalKey<FormState>();
+class _PlanDialogState extends State<PlanDialog> with FormSubmit {
   late final _title = TextEditingController(text: widget.plan?.title);
   late final _note = TextEditingController(text: widget.plan?.note);
-  late DateTime? _start = widget.plan?.startDate ?? DateTime.now();
+  late DateTime? _start = widget.plan?.startDate ?? DateUtils.dateOnly(DateTime.now());
   late DateTime? _end = widget.plan?.endDate;
-  bool _busy = false;
-  String? _error;
 
   @override
   void dispose() {
@@ -48,49 +46,33 @@ class _PlanDialogState extends State<PlanDialog> {
   }
 
   Future<void> _save() async {
-    if (!_formKey.currentState!.validate()) return;
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
     final provider = context.read<PlanProvider>();
     final note = _note.text.trim();
-    final request = {
-      'title': _title.text.trim(),
-      'startDate': Fmt.apiDate(_start!),
-      'endDate': Fmt.apiDate(_end!),
-      'note': note.isEmpty ? null : note,
-    };
-    try {
-      if (widget.plan == null) {
-        await provider.insert({...request, 'studentId': widget.studentId});
-      } else {
-        await provider.update(widget.plan!.id, request);
-      }
-      if (!mounted) return;
-      showSuccess(context, 'Plan je sačuvan.');
-      Navigator.pop(context);
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _busy = false;
-          _error = e.toString();
-        });
-      }
-    }
+    Map<String, dynamic> request() => {
+          'title': _title.text.trim(),
+          'startDate': Fmt.apiDate(_start!),
+          'endDate': Fmt.apiDate(_end!),
+          'note': note.isEmpty ? null : note,
+        };
+    final saved = await submit(() => widget.plan == null
+        ? provider.insert({...request(), 'studentId': widget.studentId})
+        : provider.update(widget.plan!.id, request()));
+    if (!saved || !mounted) return;
+    showSuccess(context, 'Plan je sačuvan.');
+    Navigator.pop(context);
   }
 
   @override
   Widget build(BuildContext context) {
     return AppDialog(
       title: '${widget.plan == null ? 'Novi plan' : 'Izmjena plana'} — ${widget.studentName}',
-      error: _error,
+      error: error,
       actions: [
         OutlinedButton(onPressed: () => Navigator.pop(context), child: const Text('Odustani')),
-        SubmitButton(label: 'Spremi plan', busy: _busy, onPressed: _save),
+        SubmitButton(label: 'Spremi plan', busy: busy, onPressed: _save),
       ],
       child: Form(
-        key: _formKey,
+        key: formKey,
         autovalidateMode: AutovalidateMode.onUserInteractionIfError,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -155,8 +137,7 @@ class TaskDialog extends StatefulWidget {
   State<TaskDialog> createState() => _TaskDialogState();
 }
 
-class _TaskDialogState extends State<TaskDialog> {
-  final _formKey = GlobalKey<FormState>();
+class _TaskDialogState extends State<TaskDialog> with FormSubmit {
   final _from = TextEditingController();
   final _to = TextEditingController();
   final _instructions = TextEditingController();
@@ -169,8 +150,6 @@ class _TaskDialogState extends State<TaskDialog> {
   int? _segmentId;
   DateTime? _dueDate;
   int _previewRequest = 0;
-  bool _busy = false;
-  String? _error;
 
   Surah? get _surah => _surahs.where((s) => s.id == _surahId).firstOrNull;
 
@@ -214,7 +193,7 @@ class _TaskDialogState extends State<TaskDialog> {
         await _loadPreview();
       }
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (mounted) setState(() => error = errorText(e));
     }
   }
 
@@ -224,7 +203,7 @@ class _TaskDialogState extends State<TaskDialog> {
     try {
       next = await context.read<PlanTaskProvider>().suggestNext(widget.plan.studentId);
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (mounted) setState(() => error = errorText(e));
       return;
     }
     if (!mounted || next == null || _type != TaskType.newMaterial) return;
@@ -271,8 +250,14 @@ class _TaskDialogState extends State<TaskDialog> {
       final ayahs = await context.read<AyahProvider>().getRange(surah.id, from, to);
       if (mounted && request == _previewRequest) setState(() => _preview = ayahs);
     } catch (e) {
-      if (mounted && request == _previewRequest) setState(() => _error = e.toString());
+      if (mounted && request == _previewRequest) setState(() => error = errorText(e));
     }
+  }
+
+  /// Kod izmjene (npr. samo upute) rok koji je već istekao smije ostati isti.
+  String? _validateDueDate(DateTime? value) {
+    if (value == null) return 'Odaberite rok.';
+    return Fmt.daysFromToday(value) < 0 && value != widget.task?.dueDate ? 'Rok ne može biti u prošlosti.' : null;
   }
 
   String? _validateAyah(String? value, {required bool isEnd}) {
@@ -288,40 +273,22 @@ class _TaskDialogState extends State<TaskDialog> {
   }
 
   Future<void> _save() async {
-    if (!_formKey.currentState!.validate()) return;
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
     final provider = context.read<PlanTaskProvider>();
     final instructions = _instructions.text.trim();
-    final request = {
-      'planId': widget.plan.id,
-      'type': _type.apiName,
-      'surahId': _surahId,
-      'ayahFrom': int.parse(_from.text),
-      'ayahTo': int.parse(_to.text),
-      'dueDate': Fmt.apiDate(_dueDate!),
-      'instructions': instructions.isEmpty ? null : instructions,
-      'memorizedSegmentId': _type == TaskType.revision ? _segmentId : null,
-    };
-    try {
-      if (widget.task == null) {
-        await provider.insert(request);
-      } else {
-        await provider.update(widget.task!.id, request);
-      }
-      if (!mounted) return;
-      showSuccess(context, widget.task == null ? 'Zadatak je dodan u plan.' : 'Zadatak je izmijenjen.');
-      Navigator.pop(context);
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _busy = false;
-          _error = e.toString();
-        });
-      }
-    }
+    Map<String, dynamic> request() => {
+          'planId': widget.plan.id,
+          'type': _type.apiName,
+          'surahId': _surahId,
+          'ayahFrom': int.parse(_from.text),
+          'ayahTo': int.parse(_to.text),
+          'dueDate': Fmt.apiDate(_dueDate!),
+          'instructions': instructions.isEmpty ? null : instructions,
+          'memorizedSegmentId': _type == TaskType.revision ? _segmentId : null,
+        };
+    final saved = await submit(() => widget.task == null ? provider.insert(request()) : provider.update(widget.task!.id, request()));
+    if (!saved || !mounted) return;
+    showSuccess(context, widget.task == null ? 'Zadatak je dodan u plan.' : 'Zadatak je izmijenjen.');
+    Navigator.pop(context);
   }
 
   @override
@@ -330,10 +297,10 @@ class _TaskDialogState extends State<TaskDialog> {
     return AppDialog(
       title: '${isNew ? 'Novi zadatak' : 'Izmjena zadatka'} — ${widget.plan.studentName}',
       width: isNew ? 980 : 620,
-      error: _error,
+      error: error,
       actions: [
         OutlinedButton(onPressed: () => Navigator.pop(context), child: const Text('Odustani')),
-        SubmitButton(label: 'Spremi zadatak', busy: _busy, onPressed: _save),
+        SubmitButton(label: 'Spremi zadatak', busy: busy, onPressed: _save),
       ],
       child: isNew
           ? Row(
@@ -366,9 +333,8 @@ class _TaskDialogState extends State<TaskDialog> {
       );
 
   Widget _form() {
-    final today = DateTime.now();
     return Form(
-      key: _formKey,
+      key: formKey,
       autovalidateMode: AutovalidateMode.onUserInteractionIfError,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -389,9 +355,9 @@ class _TaskDialogState extends State<TaskDialog> {
               required: true,
               child: DateField(
                 initialValue: _dueDate,
-                firstDate: DateTime(today.year, today.month, today.day),
+                firstDate: DateUtils.dateOnly(DateTime.now()),
                 onChanged: (v) => _dueDate = v,
-                validator: (v) => v == null ? 'Odaberite rok.' : (Fmt.daysFromToday(v) < 0 ? 'Rok ne može biti u prošlosti.' : null),
+                validator: _validateDueDate,
               ),
             ),
           ),
@@ -462,6 +428,10 @@ class _TaskDialogState extends State<TaskDialog> {
         keyboardType: TextInputType.number,
         autovalidateMode: AutovalidateMode.onUserInteraction,
         validator: (v) => _validateAyah(v, isEnd: isEnd),
-        onChanged: (_) => _loadPreview(),
+        onChanged: (_) {
+          // Raspon više nije prijedlog sistema, pa se naučeni dio traži po ajetima.
+          _segmentId = null;
+          _loadPreview();
+        },
       );
 }

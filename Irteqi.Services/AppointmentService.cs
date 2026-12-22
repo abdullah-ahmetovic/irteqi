@@ -108,7 +108,7 @@ public class AppointmentService : IAppointmentService
         {
             true => query.Where(x => x.EndAt >= now).OrderBy(x => x.StartAt),
             false => query.Where(x => x.EndAt < now).OrderByDescending(x => x.StartAt),
-            _ => query.OrderBy(x => x.StartAt),
+            _ => search.NewestFirst ? query.OrderByDescending(x => x.StartAt) : query.OrderBy(x => x.StartAt),
         };
         return await ordered.Select(ToResponse(now + MinLeadTime)).ToPagedResultAsync(search, ct);
     }

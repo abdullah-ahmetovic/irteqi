@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../models/enrollment.dart';
 import '../models/enums.dart';
+import '../providers/api_client.dart';
 import '../providers/auth_provider.dart';
 import '../providers/notification_provider.dart';
 import '../providers/process_providers.dart';
@@ -17,6 +18,7 @@ import '../widgets/master_screen.dart';
 import 'academy_screen.dart';
 import 'enrollment_form_screen.dart';
 import 'home_screen.dart';
+import 'news_screen.dart';
 
 /// Prvi ekran poslije prijave: upisan učenik vidi početnu, a ostali stanje svog zahtjeva za upis.
 class StartScreen extends StatefulWidget {
@@ -71,7 +73,7 @@ class _StartScreenState extends State<StartScreen> {
           child: _error == null
               ? const Center(child: CircularProgressIndicator())
               : EmptyState(
-                  _error.toString(),
+                  errorText(_error!),
                   icon: Icons.cloud_off_outlined,
                   action: Wrap(
                     spacing: 10,
@@ -157,6 +159,15 @@ class _EnrollmentStatus extends StatelessWidget {
               leading: IconBox(Icons.menu_book_outlined),
               title: 'O akademiji',
               subtitle: 'Program, termini i učitelji',
+              trailing: [Icon(Icons.chevron_right, color: AppColors.faint)],
+            ),
+          ),
+          AppCard(
+            onTap: () => openDetails<void>(context, const NewsScreen()),
+            child: const ListRow(
+              leading: IconBox(Icons.campaign_outlined),
+              title: 'Obavijesti',
+              subtitle: 'Vijesti akademije',
               trailing: [Icon(Icons.chevron_right, color: AppColors.faint)],
             ),
           ),

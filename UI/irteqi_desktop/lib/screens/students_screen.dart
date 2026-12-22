@@ -18,21 +18,21 @@ import 'student_profile_screen.dart';
 
 /// Učenici prijavljenog učitelja.
 class StudentsScreen extends StatefulWidget {
-  const StudentsScreen({super.key, this.onlyOverdue = false});
+  const StudentsScreen({super.key});
 
-  /// Početna otvara samo učenike sa isteklim rokom.
-  final bool onlyOverdue;
 
   @override
   State<StudentsScreen> createState() => _StudentsScreenState();
 }
 
 class _StudentsScreenState extends State<StudentsScreen> {
+  /// Izmjene na profilu učenika (plan, zadaci, ocjene) mijenjaju i kolone ove liste.
+  late final _changes = Listenable.merge([context.read<PlanProvider>(), context.read<PlanTaskProvider>(), context.read<SubmissionProvider>()]);
   Map<int, String> _levels = {};
   String _text = '';
   int? _levelId;
   bool _inactive = false;
-  late bool _overdue = widget.onlyOverdue;
+  bool _overdue = false;
 
   /// Broj aktivnih učenika bez obzira na filtere.
   int? _activeCount;
@@ -45,7 +45,9 @@ class _StudentsScreenState extends State<StudentsScreen> {
 
   Future<void> _loadHeader() async {
     try {
-      final (levels, students) = await (context.read<LevelProvider>().getAll(), context.read<StudentProvider>().get(pageSize: 1)).wait;
+      final loading = (context.read<LevelProvider>().getAll(), context.read<StudentProvider>().get(pageSize: 1));
+      await Future.wait([loading.$1, loading.$2]);
+      final levels = await loading.$1, students = await loading.$2;
       if (!mounted) return;
       setState(() {
         _levels = {for (final l in levels) l.id: l.name};
@@ -86,6 +88,7 @@ class _StudentsScreenState extends State<StudentsScreen> {
           const SizedBox(height: 14),
           PagedTable<StudentOverview>(
             filter: (_text, _levelId, _inactive, _overdue),
+            refreshOn: _changes,
             load: (page, size) => provider.get(
               filter: {
                 'text': _text,

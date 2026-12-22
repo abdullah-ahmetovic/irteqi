@@ -188,10 +188,11 @@ public class SubmissionService : ISubmissionService
 
             _statusChange.Record(AuditEntityType.Task, task.Id, task.Status, PlanTaskStatus.Submitted, $"Predaja, pokušaj {attempt}");
             task.Status = PlanTaskStatus.Submitted;
+            await _context.SaveChangesAsync(ct);
+
             _notifications.Add(task.Plan.TeacherId, "Nova predaja",
                 $"{task.Plan.Student.FirstName} {task.Plan.Student.LastName}: {SegmentValidator.Describe(task.Surah.NameBosnian, task.AyahFrom, task.AyahTo)} (pokušaj {attempt})",
-                NotificationType.Submission, AuditEntityType.Task, task.Id);
-
+                NotificationType.Submission, AuditEntityType.Submission, submission.Id);
             await _context.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
         }
@@ -271,7 +272,7 @@ public class SubmissionService : ISubmissionService
         var segment = SegmentValidator.Describe(task.Surah.NameBosnian, task.AyahFrom, task.AyahTo);
         var approved = newStatus == PlanTaskStatus.Completed;
         _notifications.Add(task.Plan.StudentId, approved ? "Zadatak je odobren" : "Vraćeno na ponavljanje",
-            $"{segment}: ocjena {request.Grade}/5, grešaka: {request.Mistakes.Count}.", NotificationType.Submission, AuditEntityType.Task, task.Id);
+            $"{segment}: ocjena {request.Grade}/5, grešaka: {request.Mistakes.Count}.", NotificationType.Submission, AuditEntityType.Submission, submission.Id);
 
         await _context.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);

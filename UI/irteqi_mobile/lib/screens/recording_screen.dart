@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
 import 'package:record/record.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../models/plan.dart';
 import '../providers/api_client.dart';
@@ -49,6 +50,7 @@ class _RecordingScreenState extends State<RecordingScreen> with FormSubmit {
   Directory? _folder;
   AudioController? _player;
   _Stage _stage = _Stage.empty;
+  bool _starting = false;
   bool _permissionDenied = false;
   double? _sent;
 
@@ -66,6 +68,7 @@ class _RecordingScreenState extends State<RecordingScreen> with FormSubmit {
   @override
   void dispose() {
     _lifecycle.dispose();
+    WakelockPlus.disable();
     _states?.cancel();
     _amplitudes?.cancel();
     _player?.dispose();
@@ -75,6 +78,8 @@ class _RecordingScreenState extends State<RecordingScreen> with FormSubmit {
   }
 
   Future<void> _start() async {
+    if (_starting) return;
+    _starting = true;
     try {
       final permission = await Permission.microphone.request();
       if (!mounted) return;
@@ -93,13 +98,18 @@ class _RecordingScreenState extends State<RecordingScreen> with FormSubmit {
         path: '${_folder!.path}/snimak.m4a',
       );
     } catch (e) {
-      if (mounted) showError(context, 'Snimanje nije pokrenuto. $e');
+      debugPrint('Snimanje: $e');
+      if (mounted) showError(context, 'Snimanje nije pokrenuto. Provjerite da li mikrofon koristi druga aplikacija.');
+    } finally {
+      _starting = false;
     }
   }
 
   /// Stanje dolazi od samog snimača, pa je tačno i kad ga prekine telefon (npr. poziv).
   void _onState(RecordState state) {
     state == RecordState.record ? _stopwatch.start() : _stopwatch.stop();
+    // Učenik uči napamet i ne dira telefon, pa se ekran ne smije ugasiti i prekinuti snimanje.
+    if (mounted) WakelockPlus.toggle(enable: state == RecordState.record);
     // Odbačeno snimanje (Snimi ponovo) nema fajl koji bi se mogao preslušati.
     if (!mounted || (state == RecordState.stop && _stage == _Stage.empty)) return;
     setState(() {
@@ -174,14 +184,20 @@ class _RecordingScreenState extends State<RecordingScreen> with FormSubmit {
   }
 
   /// Snimak koji nije predan se gubi izlaskom, pa se prvo pita.
-  Future<bool> _confirmLeave() => confirmAction(
-        context,
-        title: 'Snimak nije predan',
-        message: 'Ako izađete, snimak će se obrisati. Da li želite izaći?',
-        confirmLabel: 'Izađi',
-        danger: true,
-        onConfirm: () async {},
-      );
+  Future<bool> _confirmLeave() async {
+    if (busy) {
+      showInfo(context, 'Snimak se šalje. Sačekajte da se slanje završi.');
+      return false;
+    }
+    return confirmAction(
+      context,
+      title: 'Snimak nije predan',
+      message: 'Ako izađete, snimak će se obrisati. Da li želite izaći?',
+      confirmLabel: 'Izađi',
+      danger: true,
+      onConfirm: () async {},
+    );
+  }
 
   @override
   Widget build(BuildContext context) {

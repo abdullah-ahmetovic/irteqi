@@ -37,34 +37,22 @@ class ReferenceDialog extends StatefulWidget {
   State<ReferenceDialog> createState() => _ReferenceDialogState();
 }
 
-class _ReferenceDialogState extends State<ReferenceDialog> {
+class _ReferenceDialogState extends State<ReferenceDialog> with FormSubmit {
   static const _colors = [
     '#C0392B', '#D35400', '#8E44AD', '#2980B9', '#16A085', '#7F8C8D', '#C2185B', '#5D4037', '#2E7D32', '#283593', //
   ];
 
-  final _formKey = GlobalKey<FormState>();
   late final Map<String, Object?> _values = {for (final f in widget.fields) f.key: f.initial};
-  bool _busy = false;
-  String? _error;
+
+  @override
+  Set<String> get errorFields => {for (final f in widget.fields) f.key};
 
   Future<void> _save() async {
-    if (!_formKey.currentState!.validate()) return;
-    _formKey.currentState!.save();
-    setState(() {
-      _busy = true;
-      _error = null;
+    final saved = await submit(() {
+      formKey.currentState!.save();
+      return widget.onSave(Map.of(_values));
     });
-    try {
-      await widget.onSave(Map.of(_values));
-      if (mounted) Navigator.pop(context, true);
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _busy = false;
-          _error = e.toString();
-        });
-      }
-    }
+    if (saved && mounted) Navigator.pop(context, true);
   }
 
   @override
@@ -72,13 +60,13 @@ class _ReferenceDialogState extends State<ReferenceDialog> {
     return AppDialog(
       title: widget.title,
       width: 480,
-      error: _error,
+      error: error,
       actions: [
         OutlinedButton(onPressed: () => Navigator.pop(context, false), child: const Text('Odustani')),
-        SubmitButton(label: 'Spremi', busy: _busy, onPressed: _save),
+        SubmitButton(label: 'Spremi', busy: busy, onPressed: _save),
       ],
       child: Form(
-        key: _formKey,
+        key: formKey,
         autovalidateMode: AutovalidateMode.onUserInteractionIfError,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -86,7 +74,7 @@ class _ReferenceDialogState extends State<ReferenceDialog> {
             for (final f in widget.fields)
               Padding(
                 padding: const EdgeInsets.only(bottom: 14),
-                child: LabeledField(label: f.label, required: f.required, child: _field(f)),
+                child: LabeledField(label: f.label, required: f.required, error: fieldError(f.key), child: _field(f)),
               ),
           ],
         ),

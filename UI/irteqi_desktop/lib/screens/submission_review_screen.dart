@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../models/enums.dart';
 import '../models/reference.dart';
 import '../models/submission.dart';
+import '../providers/api_client.dart';
 import '../providers/auth_provider.dart';
 import '../providers/notification_provider.dart';
 import '../providers/process_providers.dart';
@@ -69,11 +70,11 @@ class _SubmissionReviewScreenState extends State<SubmissionReviewScreen> {
     setState(() => _error = null);
     try {
       final submission = await _submissions.getById(widget.submissionId);
-      final (attempts, ayahs, types) = await (
-        _submissions.getAll(filter: {'planTaskId': submission.planTaskId}),
-        ayahProvider.getRange(submission.surahId, submission.ayahFrom, submission.ayahTo),
-        typeProvider.getAll(),
-      ).wait;
+      final loadingAttempts = _submissions.getAll(filter: {'planTaskId': submission.planTaskId});
+      final loadingAyahs = ayahProvider.getRange(submission.surahId, submission.ayahFrom, submission.ayahTo);
+      final loadingTypes = typeProvider.getAll();
+      await Future.wait([loadingAttempts, loadingAyahs, loadingTypes]);
+      final attempts = await loadingAttempts, ayahs = await loadingAyahs, types = await loadingTypes;
       if (!mounted) return;
       setState(() {
         _submission = submission;
@@ -89,6 +90,7 @@ class _SubmissionReviewScreenState extends State<SubmissionReviewScreen> {
   }
 
   Future<void> _markWord(Ayah ayah, int wordIndex) async {
+    if (_types.isEmpty) return showError(context, 'Nema nijedne vrste greške. Administrator ih dodaje u referentnim podacima.');
     final existing = _mistakes.where((m) => m.ayahId == ayah.id && m.wordIndex == wordIndex).firstOrNull;
     final result = await showDialog<_MistakeResult>(
       context: context,
@@ -151,7 +153,7 @@ class _SubmissionReviewScreenState extends State<SubmissionReviewScreen> {
       child: s == null
           ? (_error == null
               ? const Center(child: Padding(padding: EdgeInsets.all(60), child: CircularProgressIndicator()))
-              : EmptyState(_error.toString(),
+              : EmptyState(errorText(_error!),
                   icon: Icons.error_outline, action: OutlinedButton(onPressed: _load, child: const Text('Pokušaj ponovo'))))
           : _content(s),
     );

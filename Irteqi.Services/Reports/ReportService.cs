@@ -157,20 +157,31 @@ public class ReportService : IReportService
         var inactiveSince = DateTime.UtcNow.AddDays(-7);
 
         // Jedan upit: po učeniku broj predaja, prosjek, zakašnjele predaje, istekli rokovi i novo naučeno u periodu.
-        var rows = await _context.EnrollmentRequests.AsNoTracking()
-            .Where(e => e.AssignedTeacherId == id && e.Status == EnrollmentStatus.Confirmed)
-            .Select(e => new
+        // Obuhvaćeni su trenutni učenici i oni koji više nisu kod učitelja, a u ovom periodu su mu predavali snimke.
+        // Broji se samo rad kod ovog učitelja (Plan.TeacherId), ne i kod ranijeg.
+        var submissions = _context.Submissions.Where(s => s.PlanTask.Plan.TeacherId == id);
+        var inPeriod = submissions.Where(s => s.SubmittedAt >= start && s.SubmittedAt < end);
+        var tasks = _context.PlanTasks.Where(t => t.Plan.TeacherId == id);
+        var rows = await _context.Users.AsNoTracking()
+            .Select(u => new
             {
-                Name = e.Student.FirstName + " " + e.Student.LastName,
-                Submissions = _context.Submissions.Count(s => s.PlanTask.Plan.StudentId == e.StudentId && s.SubmittedAt >= start && s.SubmittedAt < end),
-                Average = _context.Reviews.Where(r => r.Submission.PlanTask.Plan.StudentId == e.StudentId && r.ReviewedAt >= start && r.ReviewedAt < end)
-                    .Average(r => (double?)r.Grade),
-                Late = _context.Submissions.Count(s => s.PlanTask.Plan.StudentId == e.StudentId && s.IsLate && s.SubmittedAt >= start && s.SubmittedAt < end),
-                Overdue = _context.PlanTasks.Count(t => t.Plan.StudentId == e.StudentId && !t.Plan.IsArchived && t.DueDate < today &&
+                Student = u,
+                IsCurrent = _context.EnrollmentRequests.Any(e => e.StudentId == u.Id && e.AssignedTeacherId == id && e.Status == EnrollmentStatus.Confirmed),
+            })
+            .Where(x => x.IsCurrent || inPeriod.Any(s => s.PlanTask.Plan.StudentId == x.Student.Id))
+            .Select(x => new
+            {
+                Name = x.Student.FirstName + " " + x.Student.LastName,
+                x.IsCurrent,
+                Submissions = inPeriod.Count(s => s.PlanTask.Plan.StudentId == x.Student.Id),
+                Average = submissions.Where(s => s.PlanTask.Plan.StudentId == x.Student.Id && s.Review!.ReviewedAt >= start && s.Review.ReviewedAt < end)
+                    .Average(s => (double?)s.Review!.Grade),
+                Late = inPeriod.Count(s => s.PlanTask.Plan.StudentId == x.Student.Id && s.IsLate),
+                Overdue = tasks.Count(t => t.Plan.StudentId == x.Student.Id && !t.Plan.IsArchived && t.DueDate < today &&
                     (t.Status == PlanTaskStatus.Pending || t.Status == PlanTaskStatus.Returned)),
-                NewAyahs = _context.PlanTasks.Where(t => t.Plan.StudentId == e.StudentId && t.Type == TaskType.NewMaterial &&
+                NewAyahs = tasks.Where(t => t.Plan.StudentId == x.Student.Id && t.Type == TaskType.NewMaterial &&
                     t.Status == PlanTaskStatus.Completed && t.CompletedAt >= start && t.CompletedAt < end).Sum(t => (int?)(t.AyahTo - t.AyahFrom + 1)) ?? 0,
-                LastActivity = _context.Submissions.Where(s => s.PlanTask.Plan.StudentId == e.StudentId).Max(s => (DateTime?)s.SubmittedAt),
+                LastActivity = submissions.Where(s => s.PlanTask.Plan.StudentId == x.Student.Id).Max(s => (DateTime?)s.SubmittedAt),
             })
             .OrderBy(x => x.Name)
             .ToListAsync(ct);
@@ -179,19 +190,19 @@ public class ReportService : IReportService
             .GroupBy(a => a.Status)
             .Select(g => new { Status = g.Key, Count = g.Count() })
             .ToListAsync(ct);
-        var inactive = rows.Where(r => r.LastActivity is null || r.LastActivity < inactiveSince).ToList();
+        var inactive = rows.Where(r => r.IsCurrent && (r.LastActivity is null || r.LastActivity < inactiveSince)).ToList();
 
         return Render("Izvještaj o radu učitelja / grupe", from, to, await AuthorAsync(ct), col =>
         {
             col.Item().Element(c => KeyValues(c,
                 ("Učitelj", teacherName),
-                ("Broj učenika", rows.Count.ToString()),
+                ("Broj učenika (trenutno)", rows.Count(r => r.IsCurrent).ToString()),
                 ("Ukupno predaja", rows.Sum(r => r.Submissions).ToString()),
                 ("Novo naučeno (svi učenici)", $"{rows.Sum(r => r.NewAyahs)} ajeta")));
 
             col.Item().Element(c => Section(c, "Po učeniku"));
             col.Item().Element(c => SimpleTable(c, ["Učenik", "Predaje", "Prosjek", "Zakašnjele predaje", "Istekao rok", "Novo naučeno"],
-                rows.Select(r => new[] { r.Name, r.Submissions.ToString(), r.Average?.ToString("0.00", Decimals) ?? "—", r.Late.ToString(),
+                rows.Select(r => new[] { r.IsCurrent ? r.Name : $"{r.Name} (bivši učenik)", r.Submissions.ToString(), r.Average?.ToString("0.00", Decimals) ?? "—", r.Late.ToString(),
                     r.Overdue.ToString(), $"{r.NewAyahs} ajeta" })));
 
             col.Item().Element(c => Section(c, "Termini po statusu"));

@@ -6,6 +6,7 @@ import '../models/enums.dart';
 import '../models/json_helpers.dart';
 import '../models/reference.dart';
 import '../models/user.dart';
+import '../providers/api_client.dart';
 import '../providers/auth_provider.dart';
 import '../providers/process_providers.dart';
 import '../providers/reference_providers.dart';
@@ -99,7 +100,7 @@ class _EnrollmentFormScreenState extends State<EnrollmentFormScreen> with FormSu
         builder: (context, snapshot) {
           if (snapshot.hasError) {
             return EmptyState(
-              snapshot.error.toString(),
+              errorText(snapshot.error!),
               icon: Icons.cloud_off_outlined,
               action: OutlinedButton(onPressed: () => setState(() => _options = _load()), child: const Text('Pokušaj ponovo')),
             );
