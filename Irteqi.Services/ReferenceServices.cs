@@ -23,7 +23,7 @@ public class CountryService : BaseCRUDService<CountryResponse, NameSearchObject,
     protected override IQueryable<Country> AddFilter(NameSearchObject search, IQueryable<Country> query) =>
         string.IsNullOrWhiteSpace(search.Name) ? query : query.Where(x => x.Name.Contains(search.Name));
 
-    protected override IQueryable<Country> ApplyOrder(IQueryable<Country> query) => query.OrderBy(x => x.Name);
+    protected override IQueryable<Country> ApplyOrder(IQueryable<Country> query) => query.OrderBy(x => x.Name).ThenBy(x => x.Id);
 
     protected override Task BeforeInsertAsync(CountryUpsertRequest request, Country entity, CancellationToken ct) =>
         EnsureUniqueAsync(request.Name, 0, ct);
@@ -58,7 +58,7 @@ public class CityService : BaseCRUDService<CityResponse, CitySearchObject, City,
         return query;
     }
 
-    protected override IQueryable<City> ApplyOrder(IQueryable<City> query) => query.OrderBy(x => x.Name);
+    protected override IQueryable<City> ApplyOrder(IQueryable<City> query) => query.OrderBy(x => x.Name).ThenBy(x => x.Id);
 
     protected override Task BeforeInsertAsync(CityUpsertRequest request, City entity, CancellationToken ct) =>
         ValidateAsync(request, 0, ct);
@@ -66,8 +66,9 @@ public class CityService : BaseCRUDService<CityResponse, CitySearchObject, City,
     protected override Task BeforeUpdateAsync(CityUpsertRequest request, City entity, CancellationToken ct) =>
         ValidateAsync(request, entity.Id, ct);
 
-    protected override Task<int> CountUsagesAsync(City entity, CancellationToken ct) =>
-        Context.Users.CountAsync(x => x.CityId == entity.Id, ct);
+    protected override async Task<int> CountUsagesAsync(City entity, CancellationToken ct) =>
+        await Context.Users.CountAsync(x => x.CityId == entity.Id, ct) +
+        await Context.EnrollmentRequests.CountAsync(x => x.CityId == entity.Id, ct);
 
     private async Task ValidateAsync(CityUpsertRequest request, int id, CancellationToken ct)
     {
@@ -93,8 +94,9 @@ public class LevelService : BaseCRUDService<LevelResponse, NameSearchObject, Lev
     protected override Task BeforeUpdateAsync(LevelUpsertRequest request, Level entity, CancellationToken ct) =>
         EnsureUniqueAsync(request.Name, entity.Id, ct);
 
-    protected override Task<int> CountUsagesAsync(Level entity, CancellationToken ct) =>
-        Context.StudentProfiles.CountAsync(x => x.LevelId == entity.Id, ct);
+    protected override async Task<int> CountUsagesAsync(Level entity, CancellationToken ct) =>
+        await Context.StudentProfiles.CountAsync(x => x.LevelId == entity.Id, ct) +
+        await Context.EnrollmentRequests.CountAsync(x => x.LevelId == entity.Id, ct);
 
     private async Task EnsureUniqueAsync(string name, int id, CancellationToken ct)
     {
@@ -164,7 +166,7 @@ public class ScheduleSlotService : BaseCRUDService<ScheduleSlotResponse, Schedul
         search.DayOfWeek.HasValue ? query.Where(x => x.DayOfWeek == search.DayOfWeek) : query;
 
     protected override IQueryable<ScheduleSlot> ApplyOrder(IQueryable<ScheduleSlot> query) =>
-        query.OrderBy(x => x.DayOfWeek).ThenBy(x => x.StartTime);
+        query.OrderBy(x => x.DayOfWeek).ThenBy(x => x.StartTime).ThenBy(x => x.Id);
 
     protected override Task BeforeInsertAsync(ScheduleSlotUpsertRequest request, ScheduleSlot entity, CancellationToken ct) =>
         ValidateAsync(request, 0, ct);

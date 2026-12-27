@@ -5,6 +5,8 @@ namespace Irteqi.Model.SearchObjects;
 public class AppointmentSearchObject : BaseSearchObject
 {
     public AppointmentStatus? Status { get; set; }
+    /// <summary>Samo termini na čekanju i potvrđeni (npr. sljedeći termin na početnoj stranici).</summary>
+    public bool OnlyActive { get; set; }
     public int? AppointmentTypeId { get; set; }
     public int? StudentId { get; set; }
     /// <summary>Filter za administratora; učitelj i učenik ionako vide samo svoje termine.</summary>

@@ -26,4 +26,18 @@ public class MemorizedSegmentsController : ControllerBase
     [HttpGet]
     public Task<PagedResult<MemorizedSegmentResponse>> Get([FromQuery] MemorizedSegmentSearchObject search, CancellationToken ct) =>
         _service.GetPagedAsync(search, ct);
+
+    /// <summary>Učitelj ispravlja dio koji je njegov učenik sam prijavio pri upisu.</summary>
+    [HttpPut("{id:int}")]
+    [Authorize(Roles = Roles.Teacher)]
+    public Task<MemorizedSegmentResponse> Update(int id, [FromBody] SegmentRequest request, CancellationToken ct) =>
+        _service.UpdateAsync(id, request, ct);
+
+    [HttpDelete("{id:int}")]
+    [Authorize(Roles = Roles.Teacher)]
+    public async Task<IActionResult> Delete(int id, CancellationToken ct)
+    {
+        await _service.DeleteAsync(id, ct);
+        return NoContent();
+    }
 }

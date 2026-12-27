@@ -157,30 +157,34 @@ public class ReportService : IReportService
         var inactiveSince = DateTime.UtcNow.AddDays(-7);
 
         // Jedan upit: po učeniku broj predaja, prosjek, zakašnjele predaje, istekli rokovi i novo naučeno u periodu.
-        // Obuhvaćeni su trenutni učenici i oni koji više nisu kod učitelja, a u ovom periodu su mu predavali snimke.
+        // Obuhvaćeni su trenutni učenici i oni koji više nisu kod učitelja, a u ovom periodu imaju kod njega predaju, ocjenu ili završen zadatak.
         // Broji se samo rad kod ovog učitelja (Plan.TeacherId), ne i kod ranijeg.
         var submissions = _context.Submissions.Where(s => s.PlanTask.Plan.TeacherId == id);
         var inPeriod = submissions.Where(s => s.SubmittedAt >= start && s.SubmittedAt < end);
+        var reviewed = submissions.Where(s => s.Review!.ReviewedAt >= start && s.Review.ReviewedAt < end);
         var tasks = _context.PlanTasks.Where(t => t.Plan.TeacherId == id);
+        var completed = tasks.Where(t => t.Status == PlanTaskStatus.Completed && t.CompletedAt >= start && t.CompletedAt < end);
         var rows = await _context.Users.AsNoTracking()
             .Select(u => new
             {
                 Student = u,
                 IsCurrent = _context.EnrollmentRequests.Any(e => e.StudentId == u.Id && e.AssignedTeacherId == id && e.Status == EnrollmentStatus.Confirmed),
             })
-            .Where(x => x.IsCurrent || inPeriod.Any(s => s.PlanTask.Plan.StudentId == x.Student.Id))
+            .Where(x => x.IsCurrent ||
+                        inPeriod.Any(s => s.PlanTask.Plan.StudentId == x.Student.Id) ||
+                        reviewed.Any(s => s.PlanTask.Plan.StudentId == x.Student.Id) ||
+                        completed.Any(t => t.Plan.StudentId == x.Student.Id))
             .Select(x => new
             {
                 Name = x.Student.FirstName + " " + x.Student.LastName,
                 x.IsCurrent,
                 Submissions = inPeriod.Count(s => s.PlanTask.Plan.StudentId == x.Student.Id),
-                Average = submissions.Where(s => s.PlanTask.Plan.StudentId == x.Student.Id && s.Review!.ReviewedAt >= start && s.Review.ReviewedAt < end)
-                    .Average(s => (double?)s.Review!.Grade),
+                Average = reviewed.Where(s => s.PlanTask.Plan.StudentId == x.Student.Id).Average(s => (double?)s.Review!.Grade),
                 Late = inPeriod.Count(s => s.PlanTask.Plan.StudentId == x.Student.Id && s.IsLate),
                 Overdue = tasks.Count(t => t.Plan.StudentId == x.Student.Id && !t.Plan.IsArchived && t.DueDate < today &&
                     (t.Status == PlanTaskStatus.Pending || t.Status == PlanTaskStatus.Returned)),
-                NewAyahs = tasks.Where(t => t.Plan.StudentId == x.Student.Id && t.Type == TaskType.NewMaterial &&
-                    t.Status == PlanTaskStatus.Completed && t.CompletedAt >= start && t.CompletedAt < end).Sum(t => (int?)(t.AyahTo - t.AyahFrom + 1)) ?? 0,
+                NewAyahs = completed.Where(t => t.Plan.StudentId == x.Student.Id && t.Type == TaskType.NewMaterial)
+                    .Sum(t => (int?)(t.AyahTo - t.AyahFrom + 1)) ?? 0,
                 LastActivity = submissions.Where(s => s.PlanTask.Plan.StudentId == x.Student.Id).Max(s => (DateTime?)s.SubmittedAt),
             })
             .OrderBy(x => x.Name)

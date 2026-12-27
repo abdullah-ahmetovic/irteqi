@@ -19,6 +19,7 @@ import '../widgets/master_screen.dart';
 import '../widgets/paged_table.dart';
 import '../widgets/plan_dialogs.dart';
 import '../widgets/recommendation_list.dart';
+import '../widgets/segment_dialog.dart';
 import 'submission_review_screen.dart';
 
 typedef _ProfileData = ({
@@ -44,6 +45,7 @@ class _StudentProfileScreenState extends State<StudentProfileScreen> with Single
   late final _plans = context.read<PlanProvider>();
   late final _tasks = context.read<PlanTaskProvider>();
   late final _submissions = context.read<SubmissionProvider>();
+  late final _segments = context.read<MemorizedSegmentProvider>();
   late Future<_ProfileData> _data;
 
   @override
@@ -53,6 +55,7 @@ class _StudentProfileScreenState extends State<StudentProfileScreen> with Single
     _plans.addListener(_refresh);
     _tasks.addListener(_refresh);
     _submissions.addListener(_refresh);
+    _segments.addListener(_refresh);
     _data = _load();
   }
 
@@ -61,6 +64,7 @@ class _StudentProfileScreenState extends State<StudentProfileScreen> with Single
     _plans.removeListener(_refresh);
     _tasks.removeListener(_refresh);
     _submissions.removeListener(_refresh);
+    _segments.removeListener(_refresh);
     _tabs.dispose();
     super.dispose();
   }
@@ -77,7 +81,7 @@ class _StudentProfileScreenState extends State<StudentProfileScreen> with Single
     final students = context.read<StudentProvider>();
     final id = widget.studentId;
     final student = students.getById(id);
-    final segments = context.read<MemorizedSegmentProvider>().getAll(filter: {'studentId': id});
+    final segments = _segments.getAll(filter: {'studentId': id});
     final progress = students.getProgress(id);
     final recommendations = students.getRecommendations(id);
     final allPlans = _plans.getForStudent(id);
@@ -145,7 +149,7 @@ class _StudentProfileScreenState extends State<StudentProfileScreen> with Single
                   child: RecommendationList(
                     data.recommendations,
                     onAdd: (r) => _addTask(data, r),
-                    disabledReason: data.plan == null ? 'Prvo kreirajte plan za učenika.' : null,
+                    disabledReason: data.plan == null ? 'Prvo kreirajte plan za učenika.' : _planEndedReason(data.plan!),
                   ),
                 ),
             },
@@ -193,6 +197,9 @@ class _StudentProfileScreenState extends State<StudentProfileScreen> with Single
   }
 }
 
+/// Rok zadatka mora biti u periodu plana, pa se u istekao plan ne mogu dodavati zadaci.
+String? _planEndedReason(Plan plan) => plan.hasEnded ? 'Period plana je istekao. Prvo ga produžite kroz „Uredi plan“.' : null;
+
 class _OverviewTab extends StatefulWidget {
   const _OverviewTab({required this.segments, required this.progress});
   final List<MemorizedSegment> segments;
@@ -204,6 +211,25 @@ class _OverviewTab extends StatefulWidget {
 
 class _OverviewTabState extends State<_OverviewTab> {
   String _text = '';
+
+  Future<void> _remove(MemorizedSegment s) async {
+    final provider = context.read<MemorizedSegmentProvider>();
+    final done = await confirmAction(
+      context,
+      title: 'Uklanjanje iz naučenog gradiva',
+      message: 'Ukloniti ${s.surahName} ${Fmt.ayahRange(s.ayahFrom, s.ayahTo)} iz naučenog gradiva? '
+          'Učenik je ovaj dio sam prijavio pri upisu. Poslije uklanjanja ga možete zadati kao novo gradivo.',
+      confirmLabel: 'Ukloni',
+      danger: true,
+      onConfirm: () => provider.delete(s.id),
+    );
+    if (done && mounted) showSuccess(context, 'Dio je uklonjen iz naučenog gradiva.');
+  }
+
+  Widget _segmentActions(MemorizedSegment s) => Wrap(alignment: WrapAlignment.end, spacing: 6, children: [
+        ActionButton(label: 'Uredi', small: true, onPressed: () => showDialog<void>(context: context, builder: (_) => SegmentDialog(s))),
+        ActionButton(label: 'Ukloni', small: true, style: ActionStyle.danger, onPressed: () => _remove(s)),
+      ]);
 
   @override
   Widget build(BuildContext context) {
@@ -217,7 +243,7 @@ class _OverviewTabState extends State<_OverviewTab> {
           flex: 8,
           child: AppCard(
             title: 'Naučeno gradivo',
-            subtitle: 'ukupno ${widget.progress.memorizedAyahs} ajeta',
+            subtitle: 'ukupno ${widget.progress.memorizedAyahs} ajeta · dio koji je učenik sam prijavio možete ispraviti',
             padding: EdgeInsets.zero,
             actions: [SearchBox(hint: 'Pretraži suru...', width: 200, onChanged: (v) => setState(() => _text = v))],
             child: segments.isEmpty
@@ -237,6 +263,7 @@ class _OverviewTabState extends State<_OverviewTab> {
                               const StatusBadge.late('kasni'),
                             ],
                           ]),
+                          actions: s.isSelfReported ? _segmentActions(s) : null,
                         ),
                     ],
                   ),
@@ -271,7 +298,7 @@ class _OverviewTabState extends State<_OverviewTab> {
 
   static const _headerStyle = TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, letterSpacing: 0.4, color: AppColors.faint);
 
-  Widget _row(String surah, String ayahs, String last, Widget next, {bool header = false}) {
+  Widget _row(String surah, String ayahs, String last, Widget next, {bool header = false, Widget? actions}) {
     final style = header ? _headerStyle : const TextStyle();
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
@@ -284,6 +311,7 @@ class _OverviewTabState extends State<_OverviewTab> {
         Expanded(flex: 2, child: Text(ayahs, style: style)),
         Expanded(flex: 3, child: Text(last, style: header ? style : const TextStyle(color: AppColors.muted))),
         Expanded(flex: 3, child: next),
+        SizedBox(width: 150, child: actions),
       ]),
     );
   }
@@ -388,7 +416,7 @@ class _PlanTabState extends State<_PlanTab> {
               : [
                   ActionButton(label: 'Uredi plan', small: true, onPressed: () => _editPlan(plan)),
                   ActionButton(label: 'Novi plan', small: true, onPressed: _editPlan),
-                  ActionButton(label: 'Novi zadatak', icon: Icons.add, small: true, style: ActionStyle.primary, onPressed: widget.onAddTask),
+                  ActionButton(label: 'Novi zadatak', icon: Icons.add, small: true, style: ActionStyle.primary, disabledReason: _planEndedReason(plan), onPressed: widget.onAddTask),
                 ],
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,

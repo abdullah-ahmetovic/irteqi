@@ -26,6 +26,8 @@ public interface IAppointmentService
     Task<AppointmentResponse> RejectAsync(int id, ReasonRequest request, CancellationToken ct = default);
     Task<AppointmentResponse> CancelAsync(int id, ReasonRequest request, CancellationToken ct = default);
     Task<AppointmentResponse> CompleteAsync(int id, AppointmentCompleteRequest request, CancellationToken ct = default);
+    /// <summary>Odbija zahtjeve na koje učitelj nije odgovorio do početka termina (poziva pozadinski posao).</summary>
+    Task RejectExpiredAsync(CancellationToken ct = default);
 }
 
 /// <summary>
@@ -75,7 +77,7 @@ public class AppointmentService : IAppointmentService
         CancelReason = x.CancelReason,
         CancelledById = _context.StatusChangeLogs
             .Where(l => l.EntityType == AuditEntityType.Appointment && l.EntityId == x.Id && l.ToStatus == (int)AppointmentStatus.Cancelled)
-            .Select(l => (int?)l.ChangedById).FirstOrDefault(),
+            .Select(l => l.ChangedById).FirstOrDefault(),
         CreatedAt = x.CreatedAt,
         CanStudentCancel = (x.Status == AppointmentStatus.Pending || x.Status == AppointmentStatus.Confirmed) && x.StartAt > cancelLimit,
     };
@@ -86,6 +88,8 @@ public class AppointmentService : IAppointmentService
         var query = VisibleAppointments();
         if (search.Status.HasValue)
             query = query.Where(x => x.Status == search.Status);
+        if (search.OnlyActive)
+            query = query.Where(x => x.Status == AppointmentStatus.Pending || x.Status == AppointmentStatus.Confirmed);
         if (search.AppointmentTypeId.HasValue)
             query = query.Where(x => x.AppointmentTypeId == search.AppointmentTypeId);
         if (search.StudentId.HasValue)
@@ -110,7 +114,8 @@ public class AppointmentService : IAppointmentService
             false => query.Where(x => x.EndAt < now).OrderByDescending(x => x.StartAt),
             _ => search.NewestFirst ? query.OrderByDescending(x => x.StartAt) : query.OrderBy(x => x.StartAt),
         };
-        return await ordered.Select(ToResponse(now + MinLeadTime)).ToPagedResultAsync(search, ct);
+        // Više termina može početi u isto vrijeme, pa Id daje jednoznačan redoslijed za stranice.
+        return await ordered.ThenBy(x => x.Id).Select(ToResponse(now + MinLeadTime)).ToPagedResultAsync(search, ct);
     }
 
     public async Task<AppointmentResponse> GetByIdAsync(int id, CancellationToken ct = default) =>
@@ -223,7 +228,8 @@ public class AppointmentService : IAppointmentService
         EnsureOwnTeacher(a);
         if (a.StartAt <= DateTime.UtcNow)
             throw new UserException("Termin koji je već počeo ne može se potvrditi.");
-        return await ChangeAsync(a, AppointmentStatus.Confirmed, null, notifyStudent: true, notifyTeacher: false, ct, "Učitelj je potvrdio termin.");
+        await ChangeAsync(a, AppointmentStatus.Confirmed, null, notifyStudent: true, notifyTeacher: false, ct, "Učitelj je potvrdio termin.");
+        return await GetByIdAsync(id, ct);
     }
 
     public async Task<AppointmentResponse> RejectAsync(int id, ReasonRequest request, CancellationToken ct = default)
@@ -231,7 +237,8 @@ public class AppointmentService : IAppointmentService
         var a = await LoadAsync(id, ct);
         EnsureOwnTeacher(a);
         a.CancelReason = request.Reason;
-        return await ChangeAsync(a, AppointmentStatus.Rejected, request.Reason, notifyStudent: true, notifyTeacher: false, ct);
+        await ChangeAsync(a, AppointmentStatus.Rejected, request.Reason, notifyStudent: true, notifyTeacher: false, ct);
+        return await GetByIdAsync(id, ct);
     }
 
     public async Task<AppointmentResponse> CancelAsync(int id, ReasonRequest request, CancellationToken ct = default)
@@ -256,7 +263,8 @@ public class AppointmentService : IAppointmentService
             (notifyStudent, notifyTeacher) = (true, false);
         }
         a.CancelReason = request.Reason;
-        return await ChangeAsync(a, AppointmentStatus.Cancelled, request.Reason, notifyStudent, notifyTeacher, ct);
+        await ChangeAsync(a, AppointmentStatus.Cancelled, request.Reason, notifyStudent, notifyTeacher, ct);
+        return await GetByIdAsync(id, ct);
     }
 
     public async Task<AppointmentResponse> CompleteAsync(int id, AppointmentCompleteRequest request, CancellationToken ct = default)
@@ -266,11 +274,27 @@ public class AppointmentService : IAppointmentService
         if (a.StartAt > DateTime.UtcNow)
             throw new UserException("Termin se može označiti održanim tek nakon početka.");
         a.TeacherNote = request.TeacherNote;
-        return await ChangeAsync(a, AppointmentStatus.Completed, null, notifyStudent: true, notifyTeacher: false, ct, request.TeacherNote ?? "Termin je održan.");
+        await ChangeAsync(a, AppointmentStatus.Completed, null, notifyStudent: true, notifyTeacher: false, ct, request.TeacherNote ?? "Termin je održan.");
+        return await GetByIdAsync(id, ct);
+    }
+
+    public async Task RejectExpiredAsync(CancellationToken ct = default)
+    {
+        const string reason = "Učitelj nije odgovorio na zahtjev prije početka termina.";
+        var now = DateTime.UtcNow;
+        var expired = await _context.Appointments.Include(x => x.Student).Include(x => x.Teacher).Include(x => x.AppointmentType)
+            .Where(x => x.Status == AppointmentStatus.Pending && x.StartAt <= now)
+            .OrderBy(x => x.StartAt).ThenBy(x => x.Id)
+            .ToListAsync(ct);
+        foreach (var a in expired)
+        {
+            a.CancelReason = reason;
+            await ChangeAsync(a, AppointmentStatus.Rejected, reason, notifyStudent: true, notifyTeacher: true, ct);
+        }
     }
 
     /// <summary>Zajednički dio svake promjene statusa: state machine + audit, notifikacija druge strane, poruka za e-mail.</summary>
-    private async Task<AppointmentResponse> ChangeAsync(Appointment a, AppointmentStatus to, string? reason, bool notifyStudent,
+    private async Task ChangeAsync(Appointment a, AppointmentStatus to, string? reason, bool notifyStudent,
         bool notifyTeacher, CancellationToken ct, string? logNote = null)
     {
         _statusChange.Record(AuditEntityType.Appointment, a.Id, a.Status, to, reason ?? logNote);
@@ -298,7 +322,6 @@ public class AppointmentService : IAppointmentService
                 Reason = reason,
             }, ct);
         }
-        return await GetByIdAsync(a.Id, ct);
     }
 
     private async Task<Appointment> LoadAsync(int id, CancellationToken ct) =>

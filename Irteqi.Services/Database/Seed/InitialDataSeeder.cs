@@ -101,13 +101,9 @@ public class InitialDataSeeder
             var (student, teacher) = enrolled[i];
             var decidedAt = _now.AddDays(-(35 + i * 25));
             var prior = PriorSegmentsFor(i);
-            var enrollment = new EnrollmentRequest
-            {
-                StudentId = student.Id, Status = EnrollmentStatus.Confirmed, CreatedAt = decidedAt.AddDays(-2),
-                DecidedById = admin.Id, DecidedAt = decidedAt, AssignedTeacherId = teacher.Id,
-                Note = i % 3 == 0 ? "Želim naučiti Amme džuz do ljeta." : null,
-                PriorSegments = prior.Select(p => new EnrollmentPriorSegment { SurahId = p.Surah, AyahFrom = p.From, AyahTo = p.To }).ToList(),
-            };
+            var enrollment = NewRequest(student, EnrollmentStatus.Confirmed, decidedAt.AddDays(-2), admin, decidedAt, teacher);
+            enrollment.Note = i % 3 == 0 ? "Želim naučiti Amme džuz do ljeta." : null;
+            enrollment.PriorSegments = prior.Select(p => new EnrollmentPriorSegment { SurahId = p.Surah, AyahFrom = p.From, AyahTo = p.To }).ToList();
             _db.EnrollmentRequests.Add(enrollment);
             await _db.SaveChangesAsync(ct);
             Log(AuditEntityType.Enrollment, enrollment.Id, EnrollmentStatus.Pending, EnrollmentStatus.Confirmed, admin.Id, decidedAt,
@@ -133,28 +129,20 @@ public class InitialDataSeeder
 
         foreach (var (student, k) in pending.Select((s, k) => (s, k)))
         {
-            _db.EnrollmentRequests.Add(new EnrollmentRequest
-            {
-                StudentId = student.Id, Status = EnrollmentStatus.Pending, CreatedAt = _now.AddDays(-(k + 1)),
-                Note = k == 0 ? "Znam nekoliko kratkih sura i želim nastaviti redovno." : null,
-                PriorSegments = k == 1 ? [] : [new EnrollmentPriorSegment { SurahId = 114, AyahFrom = 1, AyahTo = 6 }, new EnrollmentPriorSegment { SurahId = 112, AyahFrom = 1, AyahTo = 4 }],
-            });
+            var request = NewRequest(student, EnrollmentStatus.Pending, _now.AddDays(-(k + 1)));
+            request.Note = k == 0 ? "Znam nekoliko kratkih sura i želim nastaviti redovno." : null;
+            if (k != 1)
+                request.PriorSegments = [new EnrollmentPriorSegment { SurahId = 114, AyahFrom = 1, AyahTo = 6 }, new EnrollmentPriorSegment { SurahId = 112, AyahFrom = 1, AyahTo = 4 }];
+            _db.EnrollmentRequests.Add(request);
         }
-        var rejectedRequest = new EnrollmentRequest
-        {
-            StudentId = rejected.Id, Status = EnrollmentStatus.Rejected, CreatedAt = _now.AddDays(-12), DecidedById = admin.Id,
-            DecidedAt = _now.AddDays(-10), RejectionReason = "Grupa za početnike je trenutno popunjena; prijavite se ponovo u martu.",
-        };
+        var rejectedRequest = NewRequest(rejected, EnrollmentStatus.Rejected, _now.AddDays(-12), admin, _now.AddDays(-10));
+        rejectedRequest.RejectionReason = "Grupa za početnike je trenutno popunjena; prijavite se ponovo u martu.";
         _db.EnrollmentRequests.Add(rejectedRequest);
         await _db.SaveChangesAsync(ct);
         Log(AuditEntityType.Enrollment, rejectedRequest.Id, EnrollmentStatus.Pending, EnrollmentStatus.Rejected, admin.Id,
             rejectedRequest.DecidedAt!.Value, rejectedRequest.RejectionReason);
 
-        var formerRequest = new EnrollmentRequest
-        {
-            StudentId = former.Id, Status = EnrollmentStatus.Completed, CreatedAt = _now.AddDays(-302), DecidedById = admin.Id,
-            DecidedAt = _now.AddDays(-300), AssignedTeacherId = teachers[0].Id,
-        };
+        var formerRequest = NewRequest(former, EnrollmentStatus.Completed, _now.AddDays(-302), admin, _now.AddDays(-300), teachers[0]);
         _db.EnrollmentRequests.Add(formerRequest);
         await _db.SaveChangesAsync(ct);
         Log(AuditEntityType.Enrollment, formerRequest.Id, EnrollmentStatus.Pending, EnrollmentStatus.Confirmed, admin.Id,
@@ -168,6 +156,15 @@ public class InitialDataSeeder
         await _db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
     }
+
+    /// <summary>Zahtjev za upis sa podacima iz upitnika (za testne učenike isti kao u profilu).</summary>
+    private static EnrollmentRequest NewRequest(User student, EnrollmentStatus status, DateTime createdAt, User? decidedBy = null,
+        DateTime? decidedAt = null, User? teacher = null) => new()
+    {
+        StudentId = student.Id, Status = status, CreatedAt = createdAt, DecidedById = decidedBy?.Id, DecidedAt = decidedAt, AssignedTeacherId = teacher?.Id,
+        CityId = student.CityId, DateOfBirth = student.StudentProfile!.DateOfBirth, LevelId = student.StudentProfile.LevelId,
+        Goal = student.StudentProfile.Goal, GoalNote = student.StudentProfile.GoalNote, DailyMinutes = student.StudentProfile.DailyMinutes,
+    };
 
     /// <summary>Plan sa zadacima u svim statusima: odobreni (sa predajama i ocjenama), vraćen, predan (čeka pregled), na čekanju i otkazan.</summary>
     private async Task SeedPlanAsync(User student, User teacher, List<MemorizedSegment> segments, int index, CancellationToken ct)
@@ -227,7 +224,6 @@ public class InitialDataSeeder
         // Zadatak je zadan pet dana prije roka; učenik ga predaje jedan do tri dana kasnije.
         var createdDaysAgo = Today.DayNumber - due.DayNumber + 5;
         var task = NewTask(plan, type, surahId, from, to, due, PlanTaskStatus.Completed, createdDaysAgo);
-        task.MemorizedSegmentId = segment?.Id;
         _db.PlanTasks.Add(task);
         await _db.SaveChangesAsync(ct);
 
@@ -370,10 +366,11 @@ public class InitialDataSeeder
                     var end = start.AddMinutes(Math.Max(block.SlotMinutes, minutesByType[typeId]));
                     if (_db.Appointments.Local.Any(a => (a.TeacherId == teacher.Id || a.StudentId == student.Id) && a.StartAt < end && start < a.EndAt))
                         continue;
-                    var future = start > _now.AddHours(2);
+                    var future = start > _now;
                     var isTestStudent = student.Id == enrolled[0].Student.Id;
                     var status = future
-                        ? (isTestStudent || counter % 2 == 0 ? AppointmentStatus.Confirmed : AppointmentStatus.Pending)
+                        // Zahtjev na čekanju ne smije isteći čim se aplikacija pokrene, pa su najbliži termini potvrđeni.
+                        ? (isTestStudent || counter % 2 == 0 || start < _now.AddHours(2) ? AppointmentStatus.Confirmed : AppointmentStatus.Pending)
                         : (counter % 5) switch { 0 => AppointmentStatus.Cancelled, 1 => AppointmentStatus.Rejected, _ => AppointmentStatus.Completed };
                     // Učenik smije imati najviše 2 aktivna buduća termina; testni učenik ima jedan, da može odmah zakazati novi.
                     var maxActive = isTestStudent ? 1 : AppointmentService.MaxActivePerStudent;

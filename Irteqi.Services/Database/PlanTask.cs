@@ -15,9 +15,6 @@ public class PlanTask
     public DateOnly DueDate { get; set; }
     public string? Instructions { get; set; }
     public PlanTaskStatus Status { get; set; }
-    /// <summary>Kod ponavljanja: koji naučeni segment se ponavlja.</summary>
-    public int? MemorizedSegmentId { get; set; }
-    public MemorizedSegment? MemorizedSegment { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime? CompletedAt { get; set; }
     public string? CancelReason { get; set; }

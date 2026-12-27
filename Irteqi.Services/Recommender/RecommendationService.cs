@@ -14,7 +14,8 @@ public interface IRecommendationService
 /// <summary>
 /// „Preporučeno za ponavljanje“: ponderisano bodovanje prioriteta + SM-2.
 /// prioritet = 0,45·zakašnjenje + 0,35·greške + 0,20·slaba ocjena (svaki faktor 0–1).
-/// Vraća najviše 5 segmenata sa prioritetom ≥ 0,35 koji nisu već u otvorenom zadatku ponavljanja.
+/// Kandidati su segmenti kojima je po SM-2 došao dan za ponavljanje i segmenti sa prioritetom ≥ 0,35, ako nisu već u
+/// otvorenom zadatku ponavljanja. Vraća najviše 5, od najvećeg prioriteta.
 /// Detaljan opis: recommender-dokumentacija.md u repozitoriju.
 /// </summary>
 public class RecommendationService : IRecommendationService
@@ -102,7 +103,9 @@ public class RecommendationService : IRecommendationService
             var weakGrade = lastGrade is null ? 0.5 : (5 - lastGrade.Value) / 4.0;
 
             var priority = WeightOverdue * overdue + WeightMistakes * mistakes + WeightGrade * weakGrade;
-            if (priority < MinPriority)
+            // Dio kojem je došao dan za ponavljanje uvijek je kandidat; prioritet mu određuje samo mjesto u listi.
+            var isDue = seg.NextDueDate <= today;
+            if (!isDue && priority < MinPriority)
                 continue;
 
             items.Add((priority, new RecommendationResponse

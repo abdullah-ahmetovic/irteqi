@@ -10,6 +10,7 @@ using Irteqi.Model.SearchObjects;
 using Irteqi.Services.BaseServices;
 using Irteqi.Services.Database;
 using Irteqi.Services.Messaging;
+using Irteqi.Services.Recommender;
 using Irteqi.Services.StateMachine;
 using Irteqi.Services.Storage;
 using Microsoft.EntityFrameworkCore;
@@ -125,9 +126,9 @@ public class SubmissionService : ISubmissionService
         {
             // Predaje na čekanju: neocijenjene, zadatak je u statusu Submitted; najstarije prve.
             query = query.Where(x => x.Review == null && x.PlanTask.Status == PlanTaskStatus.Submitted);
-            return await query.OrderBy(x => x.SubmittedAt).Select(ToResponse).ToPagedResultAsync(search, ct);
+            return await query.OrderBy(x => x.SubmittedAt).ThenBy(x => x.Id).Select(ToResponse).ToPagedResultAsync(search, ct);
         }
-        return await query.OrderByDescending(x => x.SubmittedAt).Select(ToResponse).ToPagedResultAsync(search, ct);
+        return await query.OrderByDescending(x => x.SubmittedAt).ThenByDescending(x => x.Id).Select(ToResponse).ToPagedResultAsync(search, ct);
     }
 
     public async Task<SubmissionResponse> GetByIdAsync(int id, CancellationToken ct = default) =>
@@ -217,6 +218,8 @@ public class SubmissionService : ISubmissionService
     {
         if (request.Outcome == ReviewOutcome.Returned && string.IsNullOrWhiteSpace(request.Comment))
             throw new UserException("Kod vraćanja na ponavljanje komentar učeniku je obavezan.");
+        if (request.Outcome == ReviewOutcome.Approved && request.Grade < Sm2.PassingGrade)
+            throw new UserException($"Zadatak se može odobriti uz ocjenu {Sm2.PassingGrade} ili više. Uz ocjenu {request.Grade} vratite ga na ponavljanje.");
 
         await using var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
         var submission = await _context.Submissions

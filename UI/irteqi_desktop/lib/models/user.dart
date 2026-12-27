@@ -48,13 +48,17 @@ class User {
 }
 
 class TeacherProfile {
-  TeacherProfile({this.bio, this.qualification, required this.maxStudents});
+  TeacherProfile({this.bio, this.qualification, required this.maxStudents, required this.activeStudents});
 
   final String? bio, qualification;
-  final int maxStudents;
+  final int maxStudents, activeStudents;
 
-  factory TeacherProfile.fromJson(Map<String, dynamic> json) =>
-      TeacherProfile(bio: json['bio'], qualification: json['qualification'], maxStudents: json['maxStudents']);
+  factory TeacherProfile.fromJson(Map<String, dynamic> json) => TeacherProfile(
+        bio: json['bio'],
+        qualification: json['qualification'],
+        maxStudents: json['maxStudents'],
+        activeStudents: json['activeStudents'],
+      );
 }
 
 /// Učitelj sa popunjenošću (dodjela učitelja, opterećenje, izvještaj).

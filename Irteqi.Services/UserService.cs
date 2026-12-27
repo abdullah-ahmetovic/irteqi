@@ -1,4 +1,6 @@
+using System.Data;
 using Irteqi.Model;
+using Irteqi.Model.Enums;
 using Irteqi.Model.Exceptions;
 using Irteqi.Model.Requests;
 using Irteqi.Model.Responses;
@@ -6,6 +8,7 @@ using Irteqi.Model.SearchObjects;
 using Irteqi.Services.BaseServices;
 using Irteqi.Services.Database;
 using Irteqi.Services.Interfaces;
+using Irteqi.Services.StateMachine;
 using Irteqi.Services.Storage;
 using Mapster;
 using Microsoft.AspNetCore.Identity;
@@ -18,8 +21,13 @@ public interface IUserService : IService<UserResponse, UserSearchObject>
 {
     Task<UserResponse> InsertAsync(UserInsertRequest request, CancellationToken ct = default);
     Task<UserResponse> UpdateAsync(int id, UserUpdateRequest request, CancellationToken ct = default);
-    /// <summary>Briše korisnika bez zapisa; korisnika sa zapisima deaktivira. Vraća poruku šta je urađeno.</summary>
+    /// <summary>
+    /// Briše korisnika bez zapisa; korisnika sa zapisima deaktivira. Vraća poruku šta je urađeno.
+    /// Učitelj sa aktivnim učenicima se ne može deaktivirati, a učeniku se deaktivacijom završava članstvo.
+    /// </summary>
     Task<string> DeleteOrDeactivateAsync(int id, CancellationToken ct = default);
+    /// <summary>Ponovo aktivira deaktiviran nalog; korisnik se prijavljuje postojećim podacima.</summary>
+    Task<UserResponse> ActivateAsync(int id, CancellationToken ct = default);
     Task<UserResponse> SetBlockedAsync(int id, bool blocked, CancellationToken ct = default);
 
     Task<UserResponse> GetMeAsync(CancellationToken ct = default);
@@ -42,15 +50,19 @@ public class UserService : BaseService<UserResponse, UserSearchObject, User>, IU
     private readonly IPasswordHasher<User> _hasher;
     private readonly IFileStorage _storage;
     private readonly IAccessService _access;
+    private readonly IStatusChangeService _statusChange;
+    private readonly IMembershipCloser _membership;
     private readonly IMemoryCache _cache;
 
     public UserService(IrteqiDbContext context, ICurrentUserService currentUser, IPasswordHasher<User> hasher, IFileStorage storage,
-        IAccessService access, IMemoryCache cache) : base(context)
+        IAccessService access, IStatusChangeService statusChange, IMembershipCloser membership, IMemoryCache cache) : base(context)
     {
         _currentUser = currentUser;
         _hasher = hasher;
         _storage = storage;
         _access = access;
+        _statusChange = statusChange;
+        _membership = membership;
         _cache = cache;
     }
 
@@ -73,6 +85,36 @@ public class UserService : BaseService<UserResponse, UserSearchObject, User>, IU
 
     protected override IQueryable<User> ApplyOrder(IQueryable<User> query) =>
         query.OrderBy(x => x.LastName).ThenBy(x => x.FirstName).ThenBy(x => x.Id);
+
+    public override async Task<PagedResult<UserResponse>> GetPagedAsync(UserSearchObject search, CancellationToken ct = default)
+    {
+        var page = await base.GetPagedAsync(search, ct);
+        await FillActiveStudentsAsync(page.ResultList, ct);
+        return page;
+    }
+
+    public override async Task<UserResponse> GetByIdAsync(int id, CancellationToken ct = default)
+    {
+        var user = await base.GetByIdAsync(id, ct);
+        await FillActiveStudentsAsync([user], ct);
+        return user;
+    }
+
+    /// <summary>Učiteljima upisuje broj trenutnih učenika (jednim upitom za cijelu stranicu).</summary>
+    private async Task FillActiveStudentsAsync(List<UserResponse> users, CancellationToken ct)
+    {
+        var teachers = users.Where(x => x.TeacherProfile is not null).ToList();
+        var ids = teachers.Select(x => x.Id).ToList();
+        var counts = await ActiveStudents().Where(x => ids.Contains(x.AssignedTeacherId!.Value))
+            .GroupBy(x => x.AssignedTeacherId!.Value)
+            .Select(g => new { TeacherId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.TeacherId, x => x.Count, ct);
+        foreach (var teacher in teachers)
+            teacher.TeacherProfile!.ActiveStudents = counts.GetValueOrDefault(teacher.Id);
+    }
+
+    /// <summary>Odobreni upisi: učenici koji trenutno imaju učitelja.</summary>
+    private IQueryable<EnrollmentRequest> ActiveStudents() => Context.EnrollmentRequests.Where(x => x.Status == EnrollmentStatus.Confirmed);
 
     public async Task<UserResponse> InsertAsync(UserInsertRequest request, CancellationToken ct = default)
     {
@@ -126,8 +168,7 @@ public class UserService : BaseService<UserResponse, UserSearchObject, User>, IU
 
         if (user.TeacherProfile is not null && request.TeacherProfile is not null)
         {
-            var activeStudents = await Context.EnrollmentRequests.CountAsync(x =>
-                x.AssignedTeacherId == id && x.Status == Model.Enums.EnrollmentStatus.Confirmed, ct);
+            var activeStudents = await ActiveStudents().CountAsync(x => x.AssignedTeacherId == id, ct);
             if (request.TeacherProfile.MaxStudents < activeStudents)
                 throw new UserException($"Kapacitet ne može biti manji od broja trenutnih učenika ({activeStudents}).", nameof(TeacherProfileRequest.MaxStudents));
             request.TeacherProfile.Adapt(user.TeacherProfile);
@@ -141,8 +182,15 @@ public class UserService : BaseService<UserResponse, UserSearchObject, User>, IU
     {
         if (id == _currentUser.UserId)
             throw new UserException("Ne možete obrisati vlastiti nalog.");
+
+        // Sve ili ništa. Serializable: dok traje deaktivacija, drugi administrator ne može ovom učitelju dodijeliti učenika.
+        await using var transaction = await Context.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
         var user = await Context.Users.Include(x => x.UserRoles).Include(x => x.TeacherProfile).Include(x => x.StudentProfile)
             .FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw new NotFoundException("Korisnik ne postoji.");
+
+        var activeStudents = await ActiveStudents().CountAsync(x => x.AssignedTeacherId == id, ct);
+        if (activeStudents > 0)
+            throw new UserException($"Učitelj ima aktivnih učenika: {activeStudents}. Deaktivirati se može tek kad se njihovo članstvo završi.");
 
         var hasRecords =
             await Context.EnrollmentRequests.AnyAsync(x => x.StudentId == id || x.AssignedTeacherId == id || x.DecidedById == id, ct) ||
@@ -154,14 +202,31 @@ public class UserService : BaseService<UserResponse, UserSearchObject, User>, IU
 
         if (hasRecords)
         {
+            const string reason = "Nalog učenika je deaktiviran.";
+            MembershipEmails? emails = null;
+            var enrollment = await Context.EnrollmentRequests.FirstOrDefaultAsync(x => x.StudentId == id &&
+                (x.Status == EnrollmentStatus.Pending || x.Status == EnrollmentStatus.Confirmed), ct);
+            if (enrollment?.Status == EnrollmentStatus.Confirmed)
+            {
+                emails = await _membership.CloseAsync(enrollment.Id, reason, ct);
+            }
+            else if (enrollment is not null)
+            {
+                _statusChange.Record(AuditEntityType.Enrollment, enrollment.Id, enrollment.Status, EnrollmentStatus.Cancelled, reason);
+                enrollment.Status = EnrollmentStatus.Cancelled;
+            }
+
             user.IsActive = false;
             await Context.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
             _cache.Remove(TokenCache.ActiveUser(id));
-            return "Korisnik ima povezane zapise, pa je deaktiviran umjesto brisanja.";
+            if (emails is null)
+                return "Korisnik ima povezane zapise, pa je deaktiviran umjesto brisanja.";
+            await _membership.SendEmailsAsync(emails, ct);
+            return "Učenik je deaktiviran i članstvo je završeno: plan je arhiviran, a nepredani zadaci i budući termini otkazani.";
         }
 
-        // Korisnik bez ikakvih zapisa: brišu se i njegove pomoćne stavke, sve ili ništa.
-        await using var transaction = await Context.Database.BeginTransactionAsync(ct);
+        // Korisnik bez ikakvih zapisa: brišu se i njegove pomoćne stavke.
         await Context.Notifications.Where(x => x.UserId == id).ExecuteDeleteAsync(ct);
         await Context.PasswordResetTokens.Where(x => x.UserId == id).ExecuteDeleteAsync(ct);
         await Context.RevokedTokens.Where(x => x.UserId == id).ExecuteDeleteAsync(ct);
@@ -173,6 +238,17 @@ public class UserService : BaseService<UserResponse, UserSearchObject, User>, IU
         await transaction.CommitAsync(ct);
         _cache.Remove(TokenCache.ActiveUser(id));
         return "Korisnik je obrisan.";
+    }
+
+    public async Task<UserResponse> ActivateAsync(int id, CancellationToken ct = default)
+    {
+        var user = await Context.Users.FindAsync([id], ct) ?? throw new NotFoundException("Korisnik ne postoji.");
+        if (user.IsActive)
+            throw new UserException("Nalog je već aktivan.");
+        user.IsActive = true;
+        await Context.SaveChangesAsync(ct);
+        _cache.Remove(TokenCache.ActiveUser(id));
+        return await GetByIdAsync(id, ct);
     }
 
     public async Task<UserResponse> SetBlockedAsync(int id, bool blocked, CancellationToken ct = default)

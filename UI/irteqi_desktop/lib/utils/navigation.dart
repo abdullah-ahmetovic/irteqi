@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -49,11 +51,29 @@ Route<T> appRoute<T>(Widget screen) => PageRouteBuilder<T>(
       reverseTransitionDuration: Duration.zero,
     );
 
+/// Otvoreni ekrani koji mogu imati nesačuvan unos (pregled predaje); svaki prijavi svoju provjeru.
+final unsavedChecks = <bool Function()>{};
+
+bool get hasUnsavedReview => unsavedChecks.any((isUnsaved) => isUnsaved());
+
+/// Pita prije nego što se započeti pregled izgubi; true znači da se ekran smije zatvoriti.
+Future<bool> confirmDiscardReview(BuildContext context) => confirmAction(
+      context,
+      title: 'Pregled nije poslan',
+      message: 'Započeli ste pregled predaje, ali ga niste poslali. Ako izađete, ocjena, komentar i označene greške će biti izgubljeni.',
+      confirmLabel: 'Odbaci pregled',
+      danger: true,
+      onConfirm: () async {},
+    );
+
 /// Otvara stavku menija; prethodni ekrani se zatvaraju.
-void openSection(BuildContext context, AppSection section) => openScreen(context, section.screen);
+Future<void> openSection(BuildContext context, AppSection section) => openScreen(context, section.screen);
 
 /// Isto kao stavka menija, ali sa zadanim filterom ili otvorenim zapisom.
-void openScreen(BuildContext context, Widget screen) => Navigator.of(context).pushAndRemoveUntil(appRoute(screen), (_) => false);
+Future<void> openScreen(BuildContext context, Widget screen) async {
+  if (hasUnsavedReview && !await confirmDiscardReview(context)) return;
+  if (context.mounted) unawaited(Navigator.of(context).pushAndRemoveUntil(appRoute(screen), (_) => false));
+}
 
 /// Otvara detalje preko trenutnog ekrana („Nazad“ vraća na njega).
 Future<T?> openDetails<T>(BuildContext context, Widget screen) => Navigator.of(context).push(appRoute<T>(screen));
@@ -70,7 +90,7 @@ Future<void> openNotificationLink(BuildContext context, AppNotification notifica
     switch (notification.linkType) {
       case LinkEntityType.enrollment when auth.isAdmin:
         final enrollment = await enrollments.getById(id);
-        if (context.mounted) openScreen(context, EnrollmentsScreen(selected: enrollment));
+        if (context.mounted) await openScreen(context, EnrollmentsScreen(selected: enrollment));
       case LinkEntityType.enrollment:
         final enrollment = await enrollments.getById(id);
         if (context.mounted) await openDetails(context, StudentProfileScreen(studentId: enrollment.studentId));
@@ -79,9 +99,9 @@ Future<void> openNotificationLink(BuildContext context, AppNotification notifica
         if (context.mounted) await openDetails(context, SubmissionReviewScreen(submissionId: id));
       case LinkEntityType.appointment:
         final appointment = await appointments.getById(id);
-        if (context.mounted) openScreen(context, AppointmentsScreen(selected: appointment));
-      // Notifikacije o zadacima i vijestima dobijaju samo učenici.
-      case LinkEntityType.task || LinkEntityType.news || null:
+        if (context.mounted) await openScreen(context, AppointmentsScreen(selected: appointment));
+      // Notifikacije o planu, zadacima i vijestima dobijaju samo učenici.
+      case LinkEntityType.plan || LinkEntityType.task || LinkEntityType.news || null:
         break;
     }
   } on ApiException catch (e) {

@@ -1,3 +1,4 @@
+using System.Data;
 using System.Linq.Expressions;
 using Irteqi.Model;
 using Irteqi.Model.Enums;
@@ -28,13 +29,16 @@ public class PlanService : IPlanService
     private readonly IrteqiDbContext _context;
     private readonly IAccessService _access;
     private readonly IPlanArchiver _archiver;
+    private readonly INotificationService _notifications;
     private readonly IMessagePublisher _publisher;
 
-    public PlanService(IrteqiDbContext context, IAccessService access, IPlanArchiver archiver, IMessagePublisher publisher)
+    public PlanService(IrteqiDbContext context, IAccessService access, IPlanArchiver archiver, INotificationService notifications,
+        IMessagePublisher publisher)
     {
         _context = context;
         _access = access;
         _archiver = archiver;
+        _notifications = notifications;
         _publisher = publisher;
     }
 
@@ -62,7 +66,7 @@ public class PlanService : IPlanService
             query = query.Where(x => x.StudentId == search.StudentId);
         if (!search.IncludeArchived)
             query = query.Where(x => !x.IsArchived);
-        return await query.OrderByDescending(x => x.CreatedAt).Select(ToResponse).ToPagedResultAsync(search, ct);
+        return await query.OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.Id).Select(ToResponse).ToPagedResultAsync(search, ct);
     }
 
     public async Task<PlanResponse> GetByIdAsync(int id, CancellationToken ct = default) =>
@@ -113,6 +117,8 @@ public class PlanService : IPlanService
 
     public async Task<PlanResponse> UpdateAsync(int id, PlanUpdateRequest request, CancellationToken ct = default)
     {
+        // Izmjena i notifikacija učeniku se snimaju zajedno. Serializable: dok se mijenja period, ne može se dodati zadatak van njega.
+        await using var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
         var plan = await _context.Plans.FindAsync([id], ct) ?? throw new NotFoundException("Plan ne postoji.");
         await _access.EnsureTeacherOfStudentAsync(plan.StudentId, ct);
         if (plan.IsArchived)
@@ -120,11 +126,26 @@ public class PlanService : IPlanService
         if (request.EndDate < request.StartDate)
             throw new UserException("Kraj plana ne može biti prije početka.");
 
+        // Rokovi svih otvorenih zadataka moraju ostati u periodu plana.
+        var outside = await _context.PlanTasks.AsNoTracking()
+            .Where(x => x.PlanId == id && PlanTaskService.OpenStatuses.Contains(x.Status) &&
+                        (x.DueDate < request.StartDate || x.DueDate > request.EndDate))
+            .OrderBy(x => x.DueDate).ThenBy(x => x.Id)
+            .Select(x => new { x.Surah.NameBosnian, x.AyahFrom, x.AyahTo, x.DueDate })
+            .ToListAsync(ct);
+        if (outside.Count > 0)
+            throw new UserException("Period plana mora obuhvatiti rokove svih otvorenih zadataka. Van perioda su: " +
+                string.Join("; ", outside.Select(x => $"{SegmentValidator.Describe(x.NameBosnian, x.AyahFrom, x.AyahTo)} (rok {x.DueDate:dd.MM.yyyy.})")) + ".");
+
         plan.Title = request.Title;
         plan.StartDate = request.StartDate!.Value;
         plan.EndDate = request.EndDate!.Value;
         plan.Note = request.Note;
+        if (_context.Entry(plan).State == EntityState.Modified)
+            _notifications.Add(plan.StudentId, "Plan je izmijenjen", $"{plan.Title}, period {plan.StartDate:dd.MM.yyyy.} – {plan.EndDate:dd.MM.yyyy.}",
+                NotificationType.Task, AuditEntityType.Plan, id);
         await _context.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
         return await GetByIdAsync(id, ct);
     }
 

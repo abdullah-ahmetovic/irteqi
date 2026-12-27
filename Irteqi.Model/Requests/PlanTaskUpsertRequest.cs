@@ -17,7 +17,4 @@ public class PlanTaskUpsertRequest : SegmentRequest
 
     [StringLength(500, ErrorMessage = "Uputa može imati najviše 500 znakova.")]
     public string? Instructions { get; set; }
-
-    /// <summary>Kod ponavljanja: segment iz naučenog koji se ponavlja (npr. iz prijedloga sistema).</summary>
-    public int? MemorizedSegmentId { get; set; }
 }

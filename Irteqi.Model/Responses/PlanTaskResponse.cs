@@ -20,7 +20,6 @@ public class PlanTaskResponse
     public bool IsOverdue { get; set; }
     public string? Instructions { get; set; }
     public PlanTaskStatus Status { get; set; }
-    public int? MemorizedSegmentId { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime? CompletedAt { get; set; }
     public string? CancelReason { get; set; }

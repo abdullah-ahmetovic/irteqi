@@ -150,7 +150,7 @@ class _NewAppointmentScreenState extends State<NewAppointmentScreen> with FormSu
   Widget _typeField() => FutureBuilder(
         future: _types,
         builder: (context, snapshot) => snapshot.hasError
-            ? _retry(snapshot.error!, () => setState(() => _types = context.read<AppointmentTypeProvider>().getAll()))
+            ? _retry(snapshot.error!, () => setState(() { _types = context.read<AppointmentTypeProvider>().getAll(); }))
             : DropdownButtonFormField<int>(
                 key: ValueKey(snapshot.hasData),
                 initialValue: _typeId,

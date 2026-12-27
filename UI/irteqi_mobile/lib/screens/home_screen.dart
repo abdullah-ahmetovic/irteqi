@@ -55,14 +55,15 @@ class HomeScreen extends StatelessWidget {
     final tasks = plan.then((p) async => p == null ? <PlanTask>[] : await taskProvider.getAll(filter: {'planId': p.id}));
     final recommendations = context.read<ProgressProvider>().getRecommendations();
     final surahs = context.read<SurahProvider>().getCached();
-    final appointments = context.read<AppointmentProvider>().get(filter: {'upcoming': true});
+    // Server vraća najraniji termin koji je na čekanju ili potvrđen (odbijeni i otkazani se ne računaju).
+    final appointments = context.read<AppointmentProvider>().get(filter: {'upcoming': true, 'onlyActive': true}, pageSize: 1);
     final news = context.read<NewsProvider>().get(pageSize: 3);
     await Future.wait([tasks, recommendations, surahs, appointments, news]);
     return _HomeData(
       tasks: await tasks,
       recommendations: await recommendations,
       surahs: await surahs,
-      nextAppointment: (await appointments).items.where((a) => a.isActive).firstOrNull,
+      nextAppointment: (await appointments).items.firstOrNull,
       news: (await news).items,
     );
   }

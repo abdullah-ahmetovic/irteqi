@@ -10,6 +10,7 @@ using Irteqi.Model.SearchObjects;
 using Irteqi.Services.BaseServices;
 using Irteqi.Services.Database;
 using Irteqi.Services.Messaging;
+using Irteqi.Services.Recommender;
 using Irteqi.Services.StateMachine;
 using Microsoft.EntityFrameworkCore;
 
@@ -41,10 +42,10 @@ public class EnrollmentService : IEnrollmentService
     private readonly INotificationService _notifications;
     private readonly IMessagePublisher _publisher;
     private readonly AcademyClock _clock;
-    private readonly IPlanArchiver _archiver;
+    private readonly IMembershipCloser _membership;
 
     public EnrollmentService(IrteqiDbContext context, IAccessService access, IStatusChangeService statusChange,
-        INotificationService notifications, IMessagePublisher publisher, AcademyClock clock, IPlanArchiver archiver)
+        INotificationService notifications, IMessagePublisher publisher, AcademyClock clock, IMembershipCloser membership)
     {
         _context = context;
         _access = access;
@@ -52,7 +53,7 @@ public class EnrollmentService : IEnrollmentService
         _notifications = notifications;
         _publisher = publisher;
         _clock = clock;
-        _archiver = archiver;
+        _membership = membership;
     }
 
     private static readonly Expression<Func<EnrollmentRequest, EnrollmentResponse>> ToResponse = x => new EnrollmentResponse
@@ -62,7 +63,7 @@ public class EnrollmentService : IEnrollmentService
         StudentName = x.Student.FirstName + " " + x.Student.LastName,
         StudentImagePath = x.Student.ImagePath,
         StudentEmail = x.Student.Email,
-        CityName = x.Student.City!.Name,
+        CityName = x.City!.Name,
         Status = x.Status,
         Note = x.Note,
         CreatedAt = x.CreatedAt,
@@ -72,14 +73,15 @@ public class EnrollmentService : IEnrollmentService
         AssignedTeacherName = x.AssignedTeacher == null ? null : x.AssignedTeacher.FirstName + " " + x.AssignedTeacher.LastName,
         AssignedTeacherImagePath = x.AssignedTeacher == null ? null : x.AssignedTeacher.ImagePath,
         RejectionReason = x.RejectionReason,
-        Profile = x.Student.StudentProfile == null ? null : new StudentProfileResponse
+        // Podaci iz ovog zahtjeva, a ne iz profila: profil se mijenja sa svakim novim zahtjevom.
+        Profile = new StudentProfileResponse
         {
-            DateOfBirth = x.Student.StudentProfile.DateOfBirth,
-            LevelId = x.Student.StudentProfile.LevelId,
-            LevelName = x.Student.StudentProfile.Level.Name,
-            Goal = x.Student.StudentProfile.Goal,
-            GoalNote = x.Student.StudentProfile.GoalNote,
-            DailyMinutes = x.Student.StudentProfile.DailyMinutes,
+            DateOfBirth = x.DateOfBirth,
+            LevelId = x.LevelId,
+            LevelName = x.Level.Name,
+            Goal = x.Goal,
+            GoalNote = x.GoalNote,
+            DailyMinutes = x.DailyMinutes,
         },
         PriorSegments = x.PriorSegments.OrderBy(s => s.SurahId).ThenBy(s => s.AyahFrom).Select(s => new SegmentResponse
         {
@@ -111,7 +113,7 @@ public class EnrollmentService : IEnrollmentService
         }
 
         // Zahtjevi na čekanju prvi, zatim najnoviji.
-        query = query.OrderBy(x => x.Status == EnrollmentStatus.Pending ? 0 : 1).ThenByDescending(x => x.CreatedAt);
+        query = query.OrderBy(x => x.Status == EnrollmentStatus.Pending ? 0 : 1).ThenByDescending(x => x.CreatedAt).ThenByDescending(x => x.Id);
         return await query.Select(ToResponse).ToPagedResultAsync(search, ct);
     }
 
@@ -126,7 +128,7 @@ public class EnrollmentService : IEnrollmentService
     public async Task<EnrollmentResponse> GetMyLatestAsync(CancellationToken ct = default) =>
         await _context.EnrollmentRequests.AsNoTracking()
             .Where(x => x.StudentId == _access.CurrentUserId)
-            .OrderByDescending(x => x.CreatedAt)
+            .OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.Id)
             .Select(ToResponse)
             .FirstOrDefaultAsync(ct)
         ?? throw new NotFoundException("Još niste podnijeli zahtjev za upis.");
@@ -149,6 +151,7 @@ public class EnrollmentService : IEnrollmentService
             throw new UserException("Odabrani grad ne postoji.");
         await ValidatePriorSegmentsAsync(request.PriorSegments, ct);
 
+        // Zahtjev trajno čuva podatke iz upitnika, a profil uvijek sadrži najnovije.
         // Profil, zahtjev i notifikacije administratorima snimaju se zajedno ili nikako.
         await using var transaction = await _context.Database.BeginTransactionAsync(ct);
         var student = await _context.Users.Include(x => x.StudentProfile).FirstAsync(x => x.Id == studentId, ct);
@@ -164,6 +167,12 @@ public class EnrollmentService : IEnrollmentService
         {
             StudentId = studentId,
             Status = EnrollmentStatus.Pending,
+            DateOfBirth = request.DateOfBirth.Value,
+            CityId = request.CityId,
+            LevelId = request.LevelId,
+            Goal = request.Goal.Value,
+            GoalNote = request.GoalNote,
+            DailyMinutes = request.DailyMinutes,
             Note = request.Note,
             CreatedAt = DateTime.UtcNow,
             PriorSegments = request.PriorSegments.Select(s => new EnrollmentPriorSegment
@@ -225,20 +234,24 @@ public class EnrollmentService : IEnrollmentService
 
         // Prijavljeno naučeno gradivo postaje polazno stanje za ponavljanje (još bez ponavljanja → cold start).
         // Kod ponovnog upisa preskaču se ajeti koji su već evidentirani, da se ne broje dvaput.
-        var known = await _context.MemorizedSegments.Where(x => x.StudentId == enrollment.StudentId).ToListAsync(ct);
-        foreach (var (surahId, from, to) in enrollment.PriorSegments.SelectMany(s => WithoutKnown(s, known)))
+        var known = (await _context.MemorizedSegments.AsNoTracking().Where(x => x.StudentId == enrollment.StudentId).ToListAsync(ct))
+            .ToLookup(x => x.SurahId, x => (x.AyahFrom, x.AyahTo));
+        foreach (var reported in enrollment.PriorSegments)
         {
-            _context.MemorizedSegments.Add(new MemorizedSegment
+            foreach (var (from, to) in SegmentValidator.Uncovered(reported.AyahFrom, reported.AyahTo, known[reported.SurahId]))
             {
-                StudentId = enrollment.StudentId,
-                SurahId = surahId,
-                AyahFrom = from,
-                AyahTo = to,
-                Source = SegmentSource.SelfReported,
-                MemorizedAt = enrollment.CreatedAt,
-                EaseFactor = 2.5m,
-                IntervalDays = 1,
-            });
+                _context.MemorizedSegments.Add(new MemorizedSegment
+                {
+                    StudentId = enrollment.StudentId,
+                    SurahId = reported.SurahId,
+                    AyahFrom = from,
+                    AyahTo = to,
+                    Source = SegmentSource.SelfReported,
+                    MemorizedAt = enrollment.CreatedAt,
+                    EaseFactor = Sm2.InitialEaseFactor,
+                    IntervalDays = 1,
+                });
+            }
         }
 
         var teacherName = $"{teacher.FirstName} {teacher.LastName}";
@@ -284,73 +297,11 @@ public class EnrollmentService : IEnrollmentService
 
     public async Task<EnrollmentResponse> CompleteAsync(int id, ReasonRequest request, CancellationToken ct = default)
     {
-        await using var transaction = await _context.Database.BeginTransactionAsync(ct);
-        var enrollment = await _context.EnrollmentRequests.Include(x => x.Student).Include(x => x.AssignedTeacher)
-            .FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw new NotFoundException("Zahtjev za upis ne postoji.");
-
-        // Predan zadatak se ne može otkazati, a poslije završetka članstva ga učitelj više ne bi mogao ocijeniti.
-        if (await _context.PlanTasks.AnyAsync(x => x.Plan.StudentId == enrollment.StudentId && !x.Plan.IsArchived &&
-                x.Status == PlanTaskStatus.Submitted, ct))
-            throw new UserException("Učenik ima predaju koja čeka pregled. Članstvo se može završiti kad je učitelj ocijeni.");
-
-        _statusChange.Record(AuditEntityType.Enrollment, id, enrollment.Status, EnrollmentStatus.Completed, request.Reason);
-        enrollment.Status = EnrollmentStatus.Completed;
-
-        // Završetkom članstva aktivni plan se arhivira, a otvoreni zadaci i budući termini otkazuju.
-        const string reason = "Završeno članstvo u akademiji.";
-        var student = enrollment.Student;
-        var teacher = enrollment.AssignedTeacher!;
-        var cancelledTasks = await _archiver.ArchiveActivePlanAsync(enrollment.StudentId, reason, ct);
-        var openAppointments = await _context.Appointments.Include(x => x.AppointmentType)
-            .Where(x => x.StudentId == enrollment.StudentId && x.StartAt > DateTime.UtcNow &&
-                        (x.Status == AppointmentStatus.Pending || x.Status == AppointmentStatus.Confirmed))
-            .ToListAsync(ct);
-        foreach (var a in openAppointments)
-        {
-            _statusChange.Record(AuditEntityType.Appointment, a.Id, a.Status, AppointmentStatus.Cancelled, reason);
-            a.Status = AppointmentStatus.Cancelled;
-            a.CancelReason = reason;
-            foreach (var userId in new[] { student.Id, teacher.Id })
-                _notifications.Add(userId, "Termin: Otkazano", $"{a.AppointmentType.Name}, {_clock.Format(a.StartAt)}: otkazano. Razlog: {reason}",
-                    NotificationType.Appointment, AuditEntityType.Appointment, a.Id);
-        }
-
-        _notifications.Add(student.Id, "Članstvo je završeno", request.Reason,
-            NotificationType.Enrollment, AuditEntityType.Enrollment, id);
-        _notifications.Add(teacher.Id, "Članstvo je završeno", $"{student.FirstName} {student.LastName}: {request.Reason}",
-            NotificationType.Enrollment, AuditEntityType.Enrollment, id);
-        await _context.SaveChangesAsync(ct);
+        await using var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+        var emails = await _membership.CloseAsync(id, request.Reason, ct);
         await transaction.CommitAsync(ct);
-
-        foreach (var message in cancelledTasks)
-            await _publisher.PublishAsync(message, ct);
-        foreach (var a in openAppointments)
-            foreach (var user in new[] { student, teacher })
-                await _publisher.PublishAsync(new AppointmentStatusChanged
-                {
-                    Email = user.Email,
-                    RecipientName = $"{user.FirstName} {user.LastName}",
-                    AppointmentType = a.AppointmentType.Name,
-                    When = _clock.Format(a.StartAt),
-                    NewStatus = StatusNames.Of(AppointmentStatus.Cancelled),
-                    Reason = reason,
-                }, ct);
+        await _membership.SendEmailsAsync(emails, ct);
         return await GetByIdAsync(id, ct);
-    }
-
-    /// <summary>Dijelovi prijavljenog raspona koji još nisu u naučenom gradivu (npr. 1–10 bez 4–6 → 1–3 i 7–10).</summary>
-    private static IEnumerable<(int SurahId, int From, int To)> WithoutKnown(EnrollmentPriorSegment reported, List<MemorizedSegment> known)
-    {
-        var from = reported.AyahFrom;
-        foreach (var segment in known.Where(x => x.SurahId == reported.SurahId).OrderBy(x => x.AyahFrom))
-        {
-            if (segment.AyahFrom > from)
-                yield return (reported.SurahId, from, Math.Min(segment.AyahFrom - 1, reported.AyahTo));
-            from = Math.Max(from, segment.AyahTo + 1);
-            if (from > reported.AyahTo)
-                yield break;
-        }
-        yield return (reported.SurahId, from, reported.AyahTo);
     }
 
     private async Task ValidatePriorSegmentsAsync(List<SegmentRequest> segments, CancellationToken ct)

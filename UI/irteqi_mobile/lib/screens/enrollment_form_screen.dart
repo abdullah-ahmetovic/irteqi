@@ -102,7 +102,7 @@ class _EnrollmentFormScreenState extends State<EnrollmentFormScreen> with FormSu
             return EmptyState(
               errorText(snapshot.error!),
               icon: Icons.cloud_off_outlined,
-              action: OutlinedButton(onPressed: () => setState(() => _options = _load()), child: const Text('Pokušaj ponovo')),
+              action: OutlinedButton(onPressed: () => setState(() { _options = _load(); }), child: const Text('Pokušaj ponovo')),
             );
           }
           if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());

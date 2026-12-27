@@ -30,7 +30,7 @@ public class TeacherService : ITeacherService
         if (!string.IsNullOrWhiteSpace(search.Text))
             query = query.Where(x => (x.FirstName + " " + x.LastName).Contains(search.Text));
 
-        return query.OrderBy(x => x.LastName).ThenBy(x => x.FirstName)
+        return query.OrderBy(x => x.LastName).ThenBy(x => x.FirstName).ThenBy(x => x.Id)
             .Select(x => new TeacherResponse
             {
                 Id = x.Id,
@@ -83,7 +83,7 @@ public class StudentService : IStudentService
         if (search.HasOverdueTasks == true)
             query = query.Where(x => x.OverdueTasks > 0);
 
-        return await query.OrderBy(x => x.FullName).ToPagedResultAsync(search, ct);
+        return await query.OrderBy(x => x.FullName).ThenBy(x => x.Id).ToPagedResultAsync(search, ct);
     }
 
     public async Task<StudentOverviewResponse> GetByIdAsync(int studentId, CancellationToken ct = default)

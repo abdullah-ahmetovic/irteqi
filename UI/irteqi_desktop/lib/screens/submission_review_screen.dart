@@ -43,6 +43,7 @@ class _SubmissionReviewScreenState extends State<SubmissionReviewScreen> {
   int _grade = 0;
   bool _gradeMissing = false;
   bool _commentRequired = false;
+  bool _sent = false;
   Object? _error;
 
   /// Ocjenjuje samo učitelj, i samo predaju koja čeka pregled.
@@ -51,14 +52,20 @@ class _SubmissionReviewScreenState extends State<SubmissionReviewScreen> {
       _submission!.taskStatus == PlanTaskStatus.submitted &&
       context.read<AuthProvider>().isTeacher;
 
+  /// Učitelj je nešto unio, a pregled nije poslan.
+  bool _isUnsaved() =>
+      _submission != null && !_sent && _canReview && (_grade != 0 || _comment.text.trim().isNotEmpty || _mistakes.isNotEmpty);
+
   @override
   void initState() {
     super.initState();
+    unsavedChecks.add(_isUnsaved);
     _load();
   }
 
   @override
   void dispose() {
+    unsavedChecks.remove(_isUnsaved);
     _audio?.dispose();
     _comment.dispose();
     super.dispose();
@@ -138,6 +145,7 @@ class _SubmissionReviewScreenState extends State<SubmissionReviewScreen> {
       },
     );
     if (!done || !mounted) return;
+    _sent = true;
     showSuccess(context, approved ? 'Zadatak je odobren.' : 'Zadatak je vraćen na ponavljanje.');
     await counters.refreshCounters();
     if (mounted) await Navigator.maybePop(context);
@@ -146,17 +154,27 @@ class _SubmissionReviewScreenState extends State<SubmissionReviewScreen> {
   @override
   Widget build(BuildContext context) {
     final s = _submission;
-    return MasterScreen(
-      section: AppSection.submissions,
-      title: 'Pregled predaje',
-      subtitle: s == null ? null : '${s.studentName} · ${s.surahName} ${Fmt.ayahRange(s.ayahFrom, s.ayahTo)}',
-      child: s == null
-          ? (_error == null
-              ? const Center(child: Padding(padding: EdgeInsets.all(60), child: CircularProgressIndicator()))
-              : EmptyState(errorText(_error!),
-                  icon: Icons.error_outline, action: OutlinedButton(onPressed: _load, child: const Text('Pokušaj ponovo'))))
-          : _content(s),
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) => didPop ? null : _goBack(),
+      child: MasterScreen(
+        section: AppSection.submissions,
+        title: 'Pregled predaje',
+        subtitle: s == null ? null : '${s.studentName} · ${s.surahName} ${Fmt.ayahRange(s.ayahFrom, s.ayahTo)}',
+        child: s == null
+            ? (_error == null
+                ? const Center(child: Padding(padding: EdgeInsets.all(60), child: CircularProgressIndicator()))
+                : EmptyState(errorText(_error!),
+                    icon: Icons.error_outline, action: OutlinedButton(onPressed: _load, child: const Text('Pokušaj ponovo'))))
+            : _content(s),
+      ),
     );
+  }
+
+  /// „Nazad“: ako pregled nije poslan, prvo pita.
+  Future<void> _goBack() async {
+    if (_isUnsaved() && !await confirmDiscardReview(context)) return;
+    if (mounted) Navigator.pop(context);
   }
 
   Widget _content(Submission s) => Column(
@@ -325,6 +343,10 @@ class _SubmissionReviewScreenState extends State<SubmissionReviewScreen> {
     return m.wordIndex < words.length ? words[m.wordIndex] : '';
   }
 
+  /// Ista granica kao na serveru: za odobravanje je potrebna ocjena 3 ili više.
+  bool get _gradeTooLow => _grade == 1 || _grade == 2;
+  static const _tooLowMessage = 'Zadatak se odobrava uz ocjenu 3 ili više. Uz ocjenu 1 ili 2 vratite ga na ponavljanje.';
+
   Widget _gradeForm() => AppCard(
         title: 'Ocjena',
         child: Form(
@@ -346,6 +368,8 @@ class _SubmissionReviewScreenState extends State<SubmissionReviewScreen> {
               ),
               if (_gradeMissing)
                 const Text('Odaberite ocjenu od 1 do 5.', style: TextStyle(fontSize: 12, color: AppColors.danger)),
+              if (_gradeTooLow)
+                const Text(_tooLowMessage, style: TextStyle(fontSize: 12, color: AppColors.warning)),
               const SizedBox(height: 14),
               LabeledField(
                 label: 'Komentar učeniku',
@@ -368,7 +392,10 @@ class _SubmissionReviewScreenState extends State<SubmissionReviewScreen> {
                   const SizedBox(width: 10),
                   Expanded(
                     child: ActionButton(
-                        label: 'Odobri zadatak', style: ActionStyle.primary, onPressed: () => _submitReview(ReviewOutcome.approved)),
+                        label: 'Odobri zadatak',
+                        style: ActionStyle.primary,
+                        disabledReason: _gradeTooLow ? _tooLowMessage : null,
+                        onPressed: () => _submitReview(ReviewOutcome.approved)),
                   ),
                 ],
               ),

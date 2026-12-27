@@ -24,4 +24,6 @@ public class TeacherProfileResponse
     public string? Bio { get; set; }
     public string? Qualification { get; set; }
     public int MaxStudents { get; set; }
+    /// <summary>Trenutni učenici (odobreni upisi).</summary>
+    public int ActiveStudents { get; set; }
 }

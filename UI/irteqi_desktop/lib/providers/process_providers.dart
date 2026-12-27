@@ -26,6 +26,13 @@ class UserProvider extends BaseCrudProvider<User> {
     return result;
   }
 
+  /// Vraća deaktiviranog korisnika među aktivne.
+  Future<User> activate(int id) async {
+    final result = fromJson(await api.put('$endpoint/$id/activate'));
+    notifyListeners();
+    return result;
+  }
+
   /// Briše korisnika ili ga deaktivira ako ima povezane zapise; vraća poruku API-ja.
   Future<String> remove(int id) async {
     final json = await api.delete('$endpoint/$id');
@@ -80,7 +87,8 @@ class StudentProvider extends BaseProvider<StudentOverview> {
       StudentProgress.fromJson(await api.get('Progress', query: {'studentId': studentId}));
 }
 
-class MemorizedSegmentProvider extends BaseProvider<MemorizedSegment> {
+/// Izmjena i brisanje vrijede samo za dio koji je učenik sam prijavio.
+class MemorizedSegmentProvider extends BaseCrudProvider<MemorizedSegment> {
   MemorizedSegmentProvider(ApiClient api) : super(api, 'MemorizedSegments');
 
   @override

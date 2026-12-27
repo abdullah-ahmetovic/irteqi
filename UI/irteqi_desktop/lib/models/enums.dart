@@ -83,7 +83,7 @@ enum NotificationType {
 }
 
 /// Na koji zapis vodi notifikacija.
-enum LinkEntityType { enrollment, task, appointment, news, submission }
+enum LinkEntityType { enrollment, task, appointment, news, submission, plan }
 
 /// Dan u sedmici kako ga šalje API (DayOfWeek kao tekst).
 enum WeekDay {

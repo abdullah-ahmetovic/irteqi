@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 using Irteqi.API.Auth;
 using Irteqi.API.Filters;
 using Irteqi.API.Hubs;
+using Irteqi.API.Jobs;
 using Irteqi.Model;
 using Irteqi.Model.Messages;
 using Irteqi.Services;
@@ -62,6 +63,7 @@ builder.Services.AddScoped<IEnrollmentService, EnrollmentService>();
 builder.Services.AddScoped<ITeacherService, TeacherService>();
 builder.Services.AddScoped<IStudentService, StudentService>();
 builder.Services.AddScoped<IPlanArchiver, PlanArchiver>();
+builder.Services.AddScoped<IMembershipCloser, MembershipCloser>();
 builder.Services.AddScoped<IPlanService, PlanService>();
 builder.Services.AddScoped<IPlanTaskService, PlanTaskService>();
 builder.Services.AddScoped<IMemorizedSegmentService, MemorizedSegmentService>();
@@ -121,6 +123,8 @@ builder.Services.AddAuthorization();
 builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
     .WithOrigins(EnvironmentSettings.Required("CORS_ORIGINS").Split(',')).AllowAnyHeader().AllowAnyMethod()));
 builder.Services.AddSignalR();
+builder.Services.AddScoped<NotificationPusher>();
+builder.Services.AddHostedService<ExpiredAppointmentsJob>();
 
 // Enumi (statusi, uloge klijenta) se šalju kao tekst, npr. "Pending", a ne kao broj.
 builder.Services.AddControllers(o =>

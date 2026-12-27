@@ -64,12 +64,16 @@ class MemorizedSegment {
     required this.surahName,
     required this.ayahFrom,
     required this.ayahTo,
+    required this.isSelfReported,
     this.lastRevisedAt,
     this.nextDueDate,
   });
 
   final int id, surahId, ayahFrom, ayahTo;
   final String surahName;
+
+  /// Učenik ga je sam prijavio pri upisu, pa ga učitelj može ispraviti.
+  final bool isSelfReported;
   final DateTime? lastRevisedAt, nextDueDate;
 
   factory MemorizedSegment.fromJson(Map<String, dynamic> json) => MemorizedSegment(
@@ -78,6 +82,7 @@ class MemorizedSegment {
         surahName: json['surahName'],
         ayahFrom: json['ayahFrom'],
         ayahTo: json['ayahTo'],
+        isSelfReported: json['source'] == 'SelfReported',
         lastRevisedAt: parseUtcOrNull(json['lastRevisedAt']),
         nextDueDate: parseDateOrNull(json['nextDueDate']),
       );
@@ -86,7 +91,6 @@ class MemorizedSegment {
 /// Prijedlog sistema za ponavljanje, sa objašnjenjem zašto.
 class Recommendation {
   Recommendation({
-    required this.memorizedSegmentId,
     required this.surahId,
     required this.surahName,
     required this.ayahFrom,
@@ -95,13 +99,12 @@ class Recommendation {
     required this.explanations,
   });
 
-  final int memorizedSegmentId, surahId, ayahFrom, ayahTo;
+  final int surahId, ayahFrom, ayahTo;
   final String surahName;
   final double priority;
   final List<String> explanations;
 
   factory Recommendation.fromJson(Map<String, dynamic> json) => Recommendation(
-        memorizedSegmentId: json['memorizedSegmentId'],
         surahId: json['surahId'],
         surahName: json['surahName'],
         ayahFrom: json['ayahFrom'],

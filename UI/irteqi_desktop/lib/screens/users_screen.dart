@@ -32,7 +32,7 @@ enum _UserStatus {
   final bool? isBlocked;
 }
 
-/// Korisnici: dodavanje i uređivanje učitelja i administratora, blokiranje i brisanje.
+/// Korisnici: dodavanje i uređivanje učitelja i administratora, blokiranje, brisanje i ponovno aktiviranje.
 class UsersScreen extends StatefulWidget {
   const UsersScreen({super.key});
 
@@ -57,7 +57,7 @@ class _UsersScreenState extends State<UsersScreen> {
       context,
       title: block ? 'Blokiranje korisnika' : 'Deblokiranje korisnika',
       message: block
-          ? 'Blokirati korisnika ${user.fullName}? Odmah će biti odjavljen i neće se moći prijaviti.'
+          ? 'Blokirati korisnika ${user.fullName}? Odmah će biti odjavljen i neće se moći prijaviti.${_studentsWarning(user)}'
           : 'Deblokirati korisnika ${user.fullName}? Ponovo će se moći prijaviti.',
       confirmLabel: block ? 'Blokiraj' : 'Deblokiraj',
       danger: block,
@@ -66,12 +66,33 @@ class _UsersScreenState extends State<UsersScreen> {
     if (done && mounted) showSuccess(context, block ? 'Korisnik je blokiran.' : 'Korisnik je deblokiran.');
   }
 
+  /// Upozorenje administratoru: učenici blokiranog učitelja nemaju ko da im pregleda predaje.
+  String _studentsWarning(User user) {
+    final count = user.teacherProfile?.activeStudents ?? 0;
+    if (count == 0) return '';
+    return '\n\nPažnja: ovaj učitelj ima aktivnih učenika: $count. Dok je blokiran, njihove predaje i zahtjevi za termin ostaju bez odgovora.';
+  }
+
+  Future<void> _activate(User user) async {
+    final done = await confirmAction(
+      context,
+      title: 'Aktiviranje korisnika',
+      message: 'Ponovo aktivirati korisnika ${user.fullName}? Prijavljivat će se postojećim korisničkim imenom i lozinkom.'
+          '${user.roles.contains(Roles.student) ? ' Ranije članstvo ostaje završeno, pa učenik šalje novi zahtjev za upis.' : ''}'
+          '${user.isBlocked ? '\n\nNalog je i blokiran, pa ga za prijavu treba i deblokirati.' : ''}',
+      confirmLabel: 'Aktiviraj',
+      onConfirm: () => _provider.activate(user.id),
+    );
+    if (done && mounted) showSuccess(context, 'Korisnik je ponovo aktivan.');
+  }
+
   Future<void> _delete(User user) async {
     var message = '';
     final done = await confirmAction(
       context,
       title: 'Brisanje korisnika',
-      message: 'Obrisati korisnika ${user.fullName}? Ako korisnik ima povezane zapise, bit će deaktiviran umjesto brisanja.',
+      message: 'Obrisati korisnika ${user.fullName}? Ako korisnik ima povezane zapise, bit će deaktiviran umjesto brisanja.'
+          '${user.roles.contains(Roles.student) ? ' Aktivnom učeniku se tada završava članstvo: plan se arhivira, a nepredani zadaci i budući termini se otkazuju.' : ''}',
       confirmLabel: 'Obriši',
       danger: true,
       onConfirm: () async => message = await _provider.remove(user.id),
@@ -156,15 +177,18 @@ class _UsersScreenState extends State<UsersScreen> {
                     disabledReason: u.roles.contains(Roles.student) ? 'Podatke učenika mijenja sam učenik u mobilnoj aplikaciji.' : null,
                     onPressed: () => _edit(u),
                   ),
-                  ActionButton(
-                    label: 'Obriši',
-                    small: true,
-                    style: ActionStyle.danger,
-                    disabledReason: u.id == myId ? 'Ne možete obrisati vlastiti nalog.' : (u.isActive ? null : 'Korisnik je već deaktiviran.'),
-                    onPressed: () => _delete(u),
-                  ),
+                  if (u.isActive)
+                    ActionButton(
+                      label: 'Obriši',
+                      small: true,
+                      style: ActionStyle.danger,
+                      disabledReason: u.id == myId ? 'Ne možete obrisati vlastiti nalog.' : null,
+                      onPressed: () => _delete(u),
+                    )
+                  else
+                    ActionButton(label: 'Aktiviraj', small: true, onPressed: () => _activate(u)),
                 ]),
-                width: 180,
+                width: 190,
               ),
             ],
           ),

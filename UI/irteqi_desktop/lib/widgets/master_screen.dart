@@ -220,7 +220,7 @@ class _TopBar extends StatelessWidget {
               final confirmed = await confirmAction(
                 context,
                 title: 'Odjava',
-                message: 'Želite li se odjaviti?',
+                message: hasUnsavedReview ? 'Započeti pregled predaje nije poslan i bit će izgubljen. Želite li se odjaviti?' : 'Želite li se odjaviti?',
                 confirmLabel: 'Odjavi me',
                 onConfirm: () async {},
               );

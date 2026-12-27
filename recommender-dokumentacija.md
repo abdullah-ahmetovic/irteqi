@@ -18,9 +18,14 @@ Jedinica je **naučeni segment** (`MemorizedSegments`): sura + raspon ajeta koje
 
 Segmenti nastaju na dva načina:
 - **pri odobrenju upisa**: gradivo koje je učenik prijavio u upitniku (`Source = SelfReported`, bez ponavljanja, `LastRevisedAt = null`);
-- **pri odobrenom zadatku novog gradiva**: raspon zadatka se dodaje u naučeno (`Source = Task`). Ako se preklapa ili nastavlja
-  na postojeći segment iste sure, segmenti se spajaju (npr. 1–5 i 6–10 → 1–10). Novi ili prošireni segment dobija
-  `LastRevisedAt = sada` i razmak 1 dan (upravo je proučen učitelju, a novi dio treba učvrstiti).
+- **pri odobrenom zadatku novog gradiva**: raspon zadatka postaje novi segment (`Source = Task`) sa `LastRevisedAt = sada` i
+  razmakom 1 dan (upravo je proučen učitelju, a novi dio treba učvrstiti).
+
+Susjedni segmenti iste sure se **ne spajaju** (npr. 1–5 i 6–10 ostaju dva segmenta): kad učenik nauči ajete 6–10, ajeti 1–5 taj dan
+nisu ponovljeni, pa zadržavaju svoj datum. Segment se može i **podijeliti** kad se ponovi samo njegov dio (poglavlje 5).
+
+Učitelj može ispraviti ili ukloniti samoprijavljeni segment svog učenika. Ako ispravkom raspon obuhvati ajete kojih prije nije bilo,
+segment se vraća na početno stanje (bez ponavljanja, razmak 1, EF 2,5), jer za te ajete nema evidentiranog ponavljanja.
 
 ## 2. Signali (svi se stvarno upisuju i svi ulaze u bodovanje)
 
@@ -49,8 +54,15 @@ prioritet   = 0,45 · zakašnjenje + 0,35 · greške + 0,20 · slabaOcjena
 - Pet i više grešaka u posljednje tri predaje daje faktor grešaka 1.
 - Ocjena 5 daje 0, ocjena 1 daje 1.
 
-Vraća se **najviše 5** segmenata sa **prioritetom ≥ 0,35**, sortirano od najvećeg prioriteta. Kod jednakog prioriteta prednost
-ima ranije naučen segment. Segment koji je već u **otvorenom zadatku ponavljanja** (na čekanju, predan ili vraćen) se ne preporučuje.
+Kandidat za preporuku je segment koji ispunjava **bar jedan** uslov:
+- **došao je dan za ponavljanje**: `NextDueDate ≤ danas` (po SM-2), bez obzira na prioritet;
+- **prioritet ≥ 0,35**, i kad dan za ponavljanje još nije došao (npr. mnogo grešaka u zadnjim predajama).
+
+Bez prvog uslova bi dobro naučeno gradivo kasnilo: segment sa razmakom 7 dana, bez grešaka i sa ocjenom 5, na dan ponavljanja ima
+prioritet samo 0,45 · 1/3 = 0,15, pa bi se preporučio tek poslije 17 dana.
+
+Vraća se **najviše 5** kandidata, od najvećeg prioriteta, a kod jednakog prioriteta prednost ima ranije naučen segment. Segment koji
+je već u **otvorenom zadatku ponavljanja** (na čekanju, predan ili vraćen) se ne preporučuje.
 
 ## 4. Objašnjenje
 
@@ -64,16 +76,26 @@ Za svaki faktor čiji doprinos (težina · faktor) iznosi **najmanje 0,08** doda
 
 ## 5. SM-2: razmak do sljedećeg ponavljanja
 
-Nakon što učitelj **ocijeni zadatak ponavljanja**, za segment iz zadatka (ili za sve segmente koje raspon zadatka pokriva)
-primjenjuje se pojednostavljeni SM-2, gdje je `q` ocjena učitelja (1–5):
+Nakon što učitelj **ocijeni zadatak ponavljanja**, za ponovljene ajete se primjenjuje pojednostavljeni SM-2, gdje je `q` ocjena
+učitelja (1–5). Granica uspješnog ponavljanja je `q ≥ 3` i ista je kao **najmanja ocjena za odobravanje zadatka**
+(`Sm2.PassingGrade`), pa odobren zadatak uvijek znači uspješno ponavljanje.
 
-- ako je `q ≥ 3`: razmak ide **1 → 3 → zaokruženo(razmak · EF)** (prvo ponavljanje segmenta bez ranijeg ponavljanja daje 1 dan);
-- ako je `q < 3`: razmak je **1** (ponoviti sutra);
-- u oba slučaja: `EF = max(1,3; EF + 0,1 − (5 − q) · (0,08 + (5 − q) · 0,02))`, početni EF je 2,5;
-- `NextDueDate = danas + razmak`; kod odobrenog zadatka i `LastRevisedAt = sada`.
+- **odobren** (`q ≥ 3`): razmak ide **1 → 3 → zaokruženo(razmak · EF)** (prvo ponavljanje segmenta bez ranijeg ponavljanja daje
+  1 dan), a `LastRevisedAt = sada`;
+- **vraćen uz `q < 3`**: razmak je **1** (ponoviti sutra), a `LastRevisedAt` ostaje isti jer ponavljanje još nije uspješno završeno;
+- **vraćen uz `q ≥ 3`**: ništa se ne mijenja dok zadatak ne bude odobren;
+- u prva dva slučaja: `EF = max(1,3; EF + 0,1 − (5 − q) · (0,08 + (5 − q) · 0,02))`, početni EF je 2,5, i `NextDueDate = danas + razmak`.
 
-Ako je zadatak **vraćen** sa ocjenom manjom od 3, razmak se vraća na 1 dan i EF se smanjuje, ali `LastRevisedAt` ostaje isti jer
-ponavljanje još nije uspješno završeno. Zadatak vraćen sa ocjenom 3 ili više ne mijenja razmak dok ne bude odobren.
+### Ponavljanje dijela segmenta
+
+Novi datum dobijaju **samo ajeti iz zadatka**. Ako zadatak pokriva samo dio segmenta, segment se dijeli:
+- ponovljeni dio dobija novi razmak i datum;
+- ostatak (prije i poslije ponovljenog dijela) postaje poseban segment sa **nepromijenjenim** EF, razmakom i datumima.
+
+Primjer: naučeno je El-Bekare 1–100, sljedeće ponavljanje 10.1. Zadatak ponavljanja 1–20 je odobren 8.1. Poslije toga postoje segmenti
+1–20 (ponovljen 8.1., novi razmak) i 21–100 (i dalje se ponavlja 10.1.). Bez podjele bi 80 neponovljenih ajeta dobilo datum kao da su ponovljeni.
+
+Ako zadatak obuhvata više segmenata, svaki se ažurira po svom razmaku.
 
 Primjer: EF 2,5 i ocjena 3 → EF = 2,5 + 0,1 − 2 · (0,08 + 0,04) = **2,36**. Sljedeća uspješna ponavljanja daju razmak 3,
 pa 3 · 2,36 ≈ 7 dana, i tako dalje.

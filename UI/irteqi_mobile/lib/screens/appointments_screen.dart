@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../models/appointment.dart';
 import '../models/enums.dart';
+import '../models/json_helpers.dart';
 import '../models/reference.dart';
 import '../providers/notification_provider.dart';
 import '../providers/process_providers.dart';
@@ -16,7 +17,7 @@ import '../widgets/live_page.dart';
 import '../widgets/master_screen.dart';
 import 'new_appointment_screen.dart';
 
-/// Termini učenika: nadolazeći i prošli, otkazivanje i dugme za novi termin.
+/// Termini učenika: nadolazeći i prošli sa filterom po statusu, otkazivanje i dugme za novi termin.
 class AppointmentsScreen extends StatefulWidget {
   const AppointmentsScreen({super.key, this.showPast = false});
 
@@ -35,6 +36,10 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> {
   late final _changes = Listenable.merge([_appointments, context.read<NotificationProvider>()]);
   late Future<(List<ScheduleSlot>, int)> _booking = _loadBooking();
 
+  /// Filter po statusu za obje kartice; null znači svi.
+  AppointmentStatus? _status;
+  final _filterScroll = ScrollController();
+
   @override
   void initState() {
     super.initState();
@@ -44,23 +49,30 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> {
   @override
   void dispose() {
     _changes.removeListener(_refresh);
+    _filterScroll.dispose();
     super.dispose();
   }
 
-  void _refresh() => setState(() => _booking = _loadBooking());
+  // Vitičaste zagrade: setState ne smije vratiti Future, inače se ekran u debug načinu ne osvježi.
+  void _refresh() => setState(() {
+        _booking = _loadBooking();
+      });
 
   /// Raspored akademije i broj termina koje učenik već ima zakazane.
   Future<(List<ScheduleSlot>, int)> _loadBooking() async {
     final schedule = context.read<ScheduleSlotProvider>().getAll();
-    final upcoming = _appointments.getAll(filter: {'upcoming': true});
+    final upcoming = _appointments.getAll(filter: {'upcoming': true, 'onlyActive': true});
     await Future.wait([schedule, upcoming]);
-    return (await schedule, (await upcoming).where((a) => a.isActive && a.startAt.isAfter(DateTime.now())).length);
+    return (await schedule, (await upcoming).where((a) => a.startAt.isAfter(DateTime.now())).length);
   }
 
-  /// Zakazani termin se odmah vidi, i kad je učenik gledao prošle.
+  /// Zakazani termin se odmah vidi, i kad je učenik gledao prošle ili drugi status.
   Future<void> _book(BuildContext context, Set<WeekDay> days) async {
     final booked = await openDetails<bool>(context, NewAppointmentScreen(days: days));
-    if (booked == true && context.mounted) DefaultTabController.of(context).animateTo(0);
+    if (booked != true || !context.mounted) return;
+    setState(() => _status = null);
+    _filterScroll.jumpTo(0);
+    DefaultTabController.of(context).animateTo(0);
   }
 
   String? _blockedReason(AsyncSnapshot<(List<ScheduleSlot>, int)> snapshot) => switch (snapshot) {
@@ -81,6 +93,7 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> {
         child: Column(
           children: [
             const Material(color: Colors.white, child: TabBar(tabs: [Tab(text: 'Nadolazeći'), Tab(text: 'Prošli')])),
+            _statusFilter(),
             Expanded(
               child: TabBarView(
                 children: [
@@ -109,11 +122,32 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> {
     );
   }
 
+  Widget _statusFilter() => SingleChildScrollView(
+        controller: _filterScroll,
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+        child: Row(
+          children: [
+            for (final status in [null, ...AppointmentStatus.values])
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: ChoiceChip(
+                  label: Text(status?.label ?? 'Svi'),
+                  selected: _status == status,
+                  onSelected: (_) => setState(() => _status = status),
+                ),
+              ),
+          ],
+        ),
+      );
+
   Widget _list({required bool upcoming, required String emptyText}) {
+    final status = _status;
     return PagedList<Appointment>(
-      load: (page) => _appointments.get(filter: {'upcoming': upcoming}, page: page),
+      filter: status,
+      load: (page) => _appointments.get(filter: {'upcoming': upcoming, 'status': status?.apiName}, page: page),
       refreshOn: [_changes],
-      emptyText: emptyText,
+      emptyText: status == null ? emptyText : 'Nema termina sa statusom „${status.label}“.',
       itemBuilder: _AppointmentCard.new,
     );
   }

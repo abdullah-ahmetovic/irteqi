@@ -46,6 +46,11 @@ public class UsersController : ControllerBase
     public async Task<IActionResult> Delete(int id, CancellationToken ct) =>
         Ok(new { message = await _service.DeleteOrDeactivateAsync(id, ct) });
 
+    /// <summary>Ponovna aktivacija deaktiviranog naloga.</summary>
+    [HttpPut("{id:int}/activate")]
+    [Authorize(Roles = Roles.Admin)]
+    public Task<UserResponse> Activate(int id, CancellationToken ct) => _service.ActivateAsync(id, ct);
+
     [HttpPut("{id:int}/blocked")]
     [Authorize(Roles = Roles.Admin)]
     public Task<UserResponse> SetBlocked(int id, [FromQuery] bool value, CancellationToken ct) =>

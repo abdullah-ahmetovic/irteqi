@@ -21,6 +21,12 @@ class Plan {
   final String? note;
   final bool isArchived;
 
+  /// Period plana je istekao, pa se novi zadatak ne može dodati dok se plan ne produži.
+  bool get hasEnded {
+    final now = DateTime.now();
+    return endDate.isBefore(DateTime(now.year, now.month, now.day));
+  }
+
   factory Plan.fromJson(Map<String, dynamic> json) => Plan(
         id: json['id'],
         studentId: json['studentId'],
@@ -50,13 +56,11 @@ class PlanTask {
     required this.isOverdue,
     this.instructions,
     required this.status,
-    this.memorizedSegmentId,
     this.cancelReason,
     required this.submissionCount,
   });
 
   final int id, studentId, surahId, ayahFrom, ayahTo, submissionCount;
-  final int? memorizedSegmentId;
   final TaskType type;
   final PlanTaskStatus status;
   final String studentName, surahName;
@@ -78,23 +82,22 @@ class PlanTask {
         isOverdue: json['isOverdue'],
         instructions: json['instructions'],
         status: enumByName(PlanTaskStatus.values, json['status']),
-        memorizedSegmentId: json['memorizedSegmentId'],
         cancelReason: json['cancelReason'],
         submissionCount: json['submissionCount'],
       );
 }
 
-/// Prijedlog nastavka novog gradiva (od zadnjeg naučenog ajeta) — samo pomoć pri unosu.
+/// Prvi dio sure koji učenik još nije naučio i koji mu nije zadan — samo pomoć pri unosu.
 class NextMaterial {
-  NextMaterial({required this.surahId, required this.surahName, required this.ayahFrom, required this.ayahCount});
+  NextMaterial({required this.surahId, required this.surahName, required this.ayahFrom, required this.ayahTo});
 
-  final int surahId, ayahFrom, ayahCount;
+  final int surahId, ayahFrom, ayahTo;
   final String surahName;
 
   factory NextMaterial.fromJson(Map<String, dynamic> json) => NextMaterial(
         surahId: json['surahId'],
         surahName: json['surahName'],
         ayahFrom: json['ayahFrom'],
-        ayahCount: json['ayahCount'],
+        ayahTo: json['ayahTo'],
       );
 }

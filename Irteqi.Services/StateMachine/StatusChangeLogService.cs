@@ -35,7 +35,7 @@ public class StatusChangeLogService : IStatusChangeLogService
             .Select(x => new
             {
                 x.Id, x.EntityType, x.EntityId, x.FromStatus, x.ToStatus, x.ChangedAt, x.Reason,
-                ChangedByName = x.ChangedBy.FirstName + " " + x.ChangedBy.LastName,
+                ChangedByName = x.ChangedBy == null ? "Sistem (automatski)" : x.ChangedBy.FirstName + " " + x.ChangedBy.LastName,
             })
             .ToPagedResultAsync(search, ct);
 

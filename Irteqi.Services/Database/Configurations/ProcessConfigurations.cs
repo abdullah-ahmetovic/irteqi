@@ -11,6 +11,9 @@ public class EnrollmentRequestConfiguration : IEntityTypeConfiguration<Enrollmen
     public void Configure(EntityTypeBuilder<EnrollmentRequest> b)
     {
         b.Property(x => x.Note).HasMaxLength(500);
+        b.Property(x => x.GoalNote).HasMaxLength(300);
+        b.HasOne(x => x.City).WithMany().HasForeignKey(x => x.CityId);
+        b.HasOne(x => x.Level).WithMany().HasForeignKey(x => x.LevelId);
         b.Property(x => x.RejectionReason).HasMaxLength(500);
         b.HasOne(x => x.Student).WithMany().HasForeignKey(x => x.StudentId);
         b.HasOne(x => x.DecidedBy).WithMany().HasForeignKey(x => x.DecidedById);
@@ -55,7 +58,6 @@ public class PlanTaskConfiguration : IEntityTypeConfiguration<PlanTask>
         b.Property(x => x.CancelReason).HasMaxLength(500);
         b.HasOne(x => x.Plan).WithMany(x => x.Tasks).HasForeignKey(x => x.PlanId);
         b.HasOne(x => x.Surah).WithMany().HasForeignKey(x => x.SurahId);
-        b.HasOne(x => x.MemorizedSegment).WithMany().HasForeignKey(x => x.MemorizedSegmentId);
         b.HasIndex(x => new { x.PlanId, x.Status });
         // Npr. učitelj otkazuje zadatak u istom trenutku kad ga učenik predaje: uspijeva samo jedan.
         b.Property(x => x.Status).IsConcurrencyToken();

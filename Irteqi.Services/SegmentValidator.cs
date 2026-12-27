@@ -23,6 +23,25 @@ public static class SegmentValidator
 
     public static bool Overlaps(int fromA, int toA, int fromB, int toB) => fromA <= toB && fromB <= toA;
 
-    public static string Describe(string surahName, int from, int to) =>
-        from == to ? $"{surahName}, ajet {from}" : $"{surahName}, ajeti {from}–{to}";
+    /// <summary>Dijelovi raspona od–do koji nisu ni u jednom od zadanih raspona (npr. 1–10 bez 4–6 → 1–3 i 7–10).</summary>
+    public static List<(int From, int To)> Uncovered(int from, int to, IEnumerable<(int From, int To)> covered)
+    {
+        var result = new List<(int From, int To)>();
+        foreach (var range in covered.OrderBy(x => x.From).TakeWhile(x => x.From <= to))
+        {
+            if (range.From > from)
+                result.Add((from, range.From - 1));
+            from = Math.Max(from, range.To + 1);
+        }
+        if (from <= to)
+            result.Add((from, to));
+        return result;
+    }
+
+    public static string Describe(string surahName, int from, int to) => $"{surahName}, {Describe(from, to)}";
+
+    public static string Describe(string surahName, IEnumerable<(int From, int To)> ranges) =>
+        $"{surahName}, {string.Join(" i ", ranges.Select(x => Describe(x.From, x.To)))}";
+
+    private static string Describe(int from, int to) => from == to ? $"ajet {from}" : $"ajeti {from}–{to}";
 }

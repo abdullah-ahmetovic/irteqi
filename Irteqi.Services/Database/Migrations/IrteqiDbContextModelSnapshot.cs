@@ -364,13 +364,32 @@ namespace Irteqi.Services.Database.Migrations
                     b.Property<int?>("AssignedTeacherId")
                         .HasColumnType("int");
 
+                    b.Property<int?>("CityId")
+                        .HasColumnType("int");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
+
+                    b.Property<int>("DailyMinutes")
+                        .HasColumnType("int");
+
+                    b.Property<DateOnly>("DateOfBirth")
+                        .HasColumnType("date");
 
                     b.Property<DateTime?>("DecidedAt")
                         .HasColumnType("datetime2");
 
                     b.Property<int?>("DecidedById")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Goal")
+                        .HasColumnType("int");
+
+                    b.Property<string>("GoalNote")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<int>("LevelId")
                         .HasColumnType("int");
 
                     b.Property<string>("Note")
@@ -390,7 +409,11 @@ namespace Irteqi.Services.Database.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("CityId");
+
                     b.HasIndex("DecidedById");
+
+                    b.HasIndex("LevelId");
 
                     b.HasIndex("StudentId")
                         .IsUnique()
@@ -776,9 +799,6 @@ namespace Irteqi.Services.Database.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
 
-                    b.Property<int?>("MemorizedSegmentId")
-                        .HasColumnType("int");
-
                     b.Property<int>("PlanId")
                         .HasColumnType("int");
 
@@ -793,8 +813,6 @@ namespace Irteqi.Services.Database.Migrations
                         .HasColumnType("int");
 
                     b.HasKey("Id");
-
-                    b.HasIndex("MemorizedSegmentId");
 
                     b.HasIndex("SurahId");
 
@@ -978,7 +996,7 @@ namespace Irteqi.Services.Database.Migrations
                     b.Property<DateTime>("ChangedAt")
                         .HasColumnType("datetime2");
 
-                    b.Property<int>("ChangedById")
+                    b.Property<int?>("ChangedById")
                         .HasColumnType("int");
 
                     b.Property<int>("EntityId")
@@ -1347,10 +1365,21 @@ namespace Irteqi.Services.Database.Migrations
                         .HasForeignKey("AssignedTeacherId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("Irteqi.Services.Database.City", "City")
+                        .WithMany()
+                        .HasForeignKey("CityId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Irteqi.Services.Database.User", "DecidedBy")
                         .WithMany()
                         .HasForeignKey("DecidedById")
                         .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Irteqi.Services.Database.Level", "Level")
+                        .WithMany()
+                        .HasForeignKey("LevelId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
 
                     b.HasOne("Irteqi.Services.Database.User", "Student")
                         .WithMany()
@@ -1360,7 +1389,11 @@ namespace Irteqi.Services.Database.Migrations
 
                     b.Navigation("AssignedTeacher");
 
+                    b.Navigation("City");
+
                     b.Navigation("DecidedBy");
+
+                    b.Navigation("Level");
 
                     b.Navigation("Student");
                 });
@@ -1438,11 +1471,6 @@ namespace Irteqi.Services.Database.Migrations
 
             modelBuilder.Entity("Irteqi.Services.Database.PlanTask", b =>
                 {
-                    b.HasOne("Irteqi.Services.Database.MemorizedSegment", "MemorizedSegment")
-                        .WithMany()
-                        .HasForeignKey("MemorizedSegmentId")
-                        .OnDelete(DeleteBehavior.Restrict);
-
                     b.HasOne("Irteqi.Services.Database.Plan", "Plan")
                         .WithMany("Tasks")
                         .HasForeignKey("PlanId")
@@ -1454,8 +1482,6 @@ namespace Irteqi.Services.Database.Migrations
                         .HasForeignKey("SurahId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
-
-                    b.Navigation("MemorizedSegment");
 
                     b.Navigation("Plan");
 
@@ -1497,8 +1523,7 @@ namespace Irteqi.Services.Database.Migrations
                     b.HasOne("Irteqi.Services.Database.User", "ChangedBy")
                         .WithMany()
                         .HasForeignKey("ChangedById")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("ChangedBy");
                 });

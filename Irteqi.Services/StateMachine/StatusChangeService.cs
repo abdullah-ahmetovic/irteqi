@@ -35,7 +35,7 @@ public class StatusChangeService : IStatusChangeService
             EntityId = entityId,
             FromStatus = Convert.ToInt32(from),
             ToStatus = Convert.ToInt32(to),
-            ChangedById = _currentUser.UserId,
+            ChangedById = _currentUser.UserIdOrSystem,
             ChangedAt = DateTime.UtcNow,
             Reason = reason,
         });

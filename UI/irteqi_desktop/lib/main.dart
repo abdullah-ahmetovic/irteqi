@@ -1,3 +1,5 @@
+import 'dart:ui' show AppExitResponse;
+
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -29,6 +31,7 @@ class IrteqiApp extends StatefulWidget {
 
 class _IrteqiAppState extends State<IrteqiApp> {
   final _navigatorKey = GlobalKey<NavigatorState>();
+  late final AppLifecycleListener _lifecycle;
   late final AuthProvider _auth = AuthProvider(widget.api);
   int? _userId;
 
@@ -36,12 +39,21 @@ class _IrteqiAppState extends State<IrteqiApp> {
   void initState() {
     super.initState();
     _auth.addListener(_onAuthChanged);
+    _lifecycle = AppLifecycleListener(onExitRequested: _onExitRequested);
   }
 
   @override
   void dispose() {
+    _lifecycle.dispose();
     _auth.dispose();
     super.dispose();
+  }
+
+  /// Zatvaranje prozora: pita ako postoji pregled koji nije poslan.
+  Future<AppExitResponse> _onExitRequested() async {
+    final context = _navigatorKey.currentContext;
+    final canExit = context == null || !hasUnsavedReview || await confirmDiscardReview(context);
+    return canExit ? AppExitResponse.exit : AppExitResponse.cancel;
   }
 
   /// Poslije prijave otvara početni ekran, a poslije odjave ili isteka prijave ekran za prijavu.

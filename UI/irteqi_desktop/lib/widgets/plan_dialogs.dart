@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -147,9 +148,14 @@ class _TaskDialogState extends State<TaskDialog> with FormSubmit {
   List<Ayah> _preview = [];
   TaskType _type = TaskType.newMaterial;
   int? _surahId;
-  int? _segmentId;
   DateTime? _dueDate;
   int _previewRequest = 0;
+
+  /// Najraniji rok u kalendaru: danas ili početak plana. Kod isteklog plana je to početak plana (izmjena starog zadatka).
+  DateTime get _firstDue {
+    final today = DateUtils.dateOnly(DateTime.now());
+    return widget.plan.hasEnded || widget.plan.startDate.isAfter(today) ? widget.plan.startDate : today;
+  }
 
   Surah? get _surah => _surahs.where((s) => s.id == _surahId).firstOrNull;
 
@@ -160,13 +166,14 @@ class _TaskDialogState extends State<TaskDialog> with FormSubmit {
     if (task != null) {
       _type = task.type;
       _surahId = task.surahId;
-      _segmentId = task.memorizedSegmentId;
       _from.text = '${task.ayahFrom}';
       _to.text = '${task.ayahTo}';
       _dueDate = task.dueDate;
       _instructions.text = task.instructions ?? '';
     } else {
-      _dueDate = DateTime.now().add(const Duration(days: 7));
+      // Sedam dana od danas, ali u periodu plana.
+      final week = DateUtils.addDaysToDate(DateUtils.dateOnly(DateTime.now()), 7);
+      _dueDate = week.isAfter(widget.plan.endDate) ? widget.plan.endDate : (week.isBefore(_firstDue) ? _firstDue : week);
     }
     _recommendations = task == null ? context.read<StudentProvider>().getRecommendations(widget.plan.studentId) : null;
     _init();
@@ -197,7 +204,7 @@ class _TaskDialogState extends State<TaskDialog> with FormSubmit {
     }
   }
 
-  /// Za novo gradivo predlaže nastavak od zadnjeg naučenog ajeta.
+  /// Za novo gradivo predlaže početak prvog dijela koji učenik još nije naučio i koji mu nije zadan.
   Future<void> _suggestNext() async {
     final NextMaterial? next;
     try {
@@ -210,20 +217,22 @@ class _TaskDialogState extends State<TaskDialog> with FormSubmit {
     final suggestion = next;
     setState(() {
       _surahId = suggestion.surahId;
-      _segmentId = null;
       _from.text = '${suggestion.ayahFrom}';
-      _to.text = '${(suggestion.ayahFrom + 4).clamp(1, suggestion.ayahCount)}';
+      _to.text = '${math.min(suggestion.ayahFrom + 4, suggestion.ayahTo)}';
     });
     await _loadPreview();
   }
 
   void _changeType(TaskType type) {
     if (type == _type) return;
+    // Raspon novog gradiva ne može biti ponavljanje (ni obrnuto), pa se polja prazne.
     setState(() {
       _type = type;
-      if (type == TaskType.newMaterial) _segmentId = null;
+      _surahId = null;
+      _preview = [];
+      _from.clear();
+      _to.clear();
     });
-    // Poslije ponavljanja na formi ostane već naučen dio, pa se za novo gradivo opet predlaže nastavak.
     if (type == TaskType.newMaterial && widget.task == null) unawaited(_suggestNext());
   }
 
@@ -231,7 +240,6 @@ class _TaskDialogState extends State<TaskDialog> with FormSubmit {
     setState(() {
       _type = TaskType.revision;
       _surahId = r.surahId;
-      _segmentId = r.memorizedSegmentId;
       _from.text = '${r.ayahFrom}';
       _to.text = '${r.ayahTo}';
     });
@@ -257,19 +265,10 @@ class _TaskDialogState extends State<TaskDialog> with FormSubmit {
   /// Kod izmjene (npr. samo upute) rok koji je već istekao smije ostati isti.
   String? _validateDueDate(DateTime? value) {
     if (value == null) return 'Odaberite rok.';
-    return Fmt.daysFromToday(value) < 0 && value != widget.task?.dueDate ? 'Rok ne može biti u prošlosti.' : null;
-  }
-
-  String? _validateAyah(String? value, {required bool isEnd}) {
-    final number = int.tryParse(value?.trim() ?? '');
-    final surah = _surah;
-    if (surah == null) return number == null ? 'Unesite broj ajeta.' : null;
-    if (number == null || number < 1 || number > surah.ayahCount) {
-      return 'Sura ${surah.nameBosnian} ima ${surah.ayahCount} ${Fmt.plural(surah.ayahCount, 'ajet', 'ajeta', 'ajeta')}. '
-          'Unesite broj od 1 do ${surah.ayahCount}.';
+    if (value.isBefore(widget.plan.startDate) || value.isAfter(widget.plan.endDate)) {
+      return 'Plan traje od ${Fmt.date(widget.plan.startDate)} do ${Fmt.date(widget.plan.endDate)}';
     }
-    final from = int.tryParse(_from.text);
-    return isEnd && from != null && number < from ? 'Mora biti veći ili jednak početnom ajetu.' : null;
+    return Fmt.daysFromToday(value) < 0 && value != widget.task?.dueDate ? 'Rok ne može biti u prošlosti.' : null;
   }
 
   Future<void> _save() async {
@@ -283,7 +282,6 @@ class _TaskDialogState extends State<TaskDialog> with FormSubmit {
           'ayahTo': int.parse(_to.text),
           'dueDate': Fmt.apiDate(_dueDate!),
           'instructions': instructions.isEmpty ? null : instructions,
-          'memorizedSegmentId': _type == TaskType.revision ? _segmentId : null,
         };
     final saved = await submit(() => widget.task == null ? provider.insert(request()) : provider.update(widget.task!.id, request()));
     if (!saved || !mounted) return;
@@ -355,7 +353,8 @@ class _TaskDialogState extends State<TaskDialog> with FormSubmit {
               required: true,
               child: DateField(
                 initialValue: _dueDate,
-                firstDate: DateUtils.dateOnly(DateTime.now()),
+                firstDate: _firstDue,
+                lastDate: widget.plan.endDate,
                 onChanged: (v) => _dueDate = v,
                 validator: _validateDueDate,
               ),
@@ -375,10 +374,7 @@ class _TaskDialogState extends State<TaskDialog> with FormSubmit {
               ],
               validator: (v) => v == null ? 'Odaberite suru.' : null,
               onChanged: (v) {
-                setState(() {
-                  _surahId = v;
-                  _segmentId = null;
-                });
+                setState(() => _surahId = v);
                 _loadPreview();
               },
             ),
@@ -424,14 +420,12 @@ class _TaskDialogState extends State<TaskDialog> with FormSubmit {
   }
 
   Widget _ayahField(TextEditingController controller, {required bool isEnd}) => TextFormField(
+        // Novi tip zadatka znači prazna polja, pa ne smije ostati ni ranija greška ispod njih.
+        key: ValueKey((_type, isEnd)),
         controller: controller,
         keyboardType: TextInputType.number,
         autovalidateMode: AutovalidateMode.onUserInteraction,
-        validator: (v) => _validateAyah(v, isEnd: isEnd),
-        onChanged: (_) {
-          // Raspon više nije prijedlog sistema, pa se naučeni dio traži po ajetima.
-          _segmentId = null;
-          _loadPreview();
-        },
+        validator: (v) => Validators.ayah(v, _surah, from: isEnd ? int.tryParse(_from.text) : null),
+        onChanged: (_) => _loadPreview(),
       );
 }

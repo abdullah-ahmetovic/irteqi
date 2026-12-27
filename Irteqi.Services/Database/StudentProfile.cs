@@ -2,7 +2,7 @@ using Irteqi.Model.Enums;
 
 namespace Irteqi.Services.Database;
 
-/// <summary>Podaci učenika iz upitnika (1:1 sa User).</summary>
+/// <summary>Najnoviji podaci učenika iz upitnika (1:1 sa User); podaci svakog ranijeg zahtjeva su u EnrollmentRequest.</summary>
 public class StudentProfile
 {
     public int UserId { get; set; }

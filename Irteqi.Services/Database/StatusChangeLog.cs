@@ -10,8 +10,9 @@ public class StatusChangeLog
     public int EntityId { get; set; }
     public int FromStatus { get; set; }
     public int ToStatus { get; set; }
-    public int ChangedById { get; set; }
-    public User ChangedBy { get; set; } = null!;
+    /// <summary>Null kad je promjenu napravio sistem (npr. istekao zahtjev za termin).</summary>
+    public int? ChangedById { get; set; }
+    public User? ChangedBy { get; set; }
     public DateTime ChangedAt { get; set; }
     public string? Reason { get; set; }
 }

@@ -1,5 +1,19 @@
+import '../models/reference.dart';
+import 'formatters.dart';
+
 /// Validacija na klijentu — ista pravila kao na API-ju. Poruka se prikazuje ispod polja.
 class Validators {
+  /// Broj ajeta u odabranoj suri; kraj raspona ([from] je početak) ne može biti prije početka.
+  static String? ayah(String? value, Surah? surah, {int? from}) {
+    final number = int.tryParse(value?.trim() ?? '');
+    if (surah == null) return number == null ? 'Unesite broj ajeta.' : null;
+    if (number == null || number < 1 || number > surah.ayahCount) {
+      return 'Sura ${surah.nameBosnian} ima ${surah.ayahCount} ${Fmt.plural(surah.ayahCount, 'ajet', 'ajeta', 'ajeta')}. '
+          'Unesite broj od 1 do ${surah.ayahCount}.';
+    }
+    return from != null && number < from ? 'Mora biti veći ili jednak početnom ajetu.' : null;
+  }
+
   static final _email = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]{2,}$');
   static final _phone = RegExp(r'^(\+387|00387|0)6\d{7,8}$');
   static final _username = RegExp(r'^[a-zA-Z0-9._]{3,50}$');
